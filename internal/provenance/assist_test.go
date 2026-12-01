@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -330,9 +331,15 @@ func TestCopilotCommandIsolatesExecutableUserConfiguration(t *testing.T) {
 	if command.Dir != dir {
 		t.Fatalf("unexpected working directory %q", command.Dir)
 	}
+	denyRules := []string{"--deny-tool", "shell", "read", "write", "memory", "url"}
+	denyIndex := slices.Index(command.Args, "--deny-tool")
+	if denyIndex < 0 || len(command.Args) < denyIndex+len(denyRules) ||
+		!slices.Equal(command.Args[denyIndex:denyIndex+len(denyRules)], denyRules) ||
+		slices.Contains(command.Args, "--deny-tool=*") {
+		t.Fatal("expected documented tool permission kinds instead of an unsupported wildcard rule")
+	}
 	for _, flag := range []string{
 		"--available-tools=",
-		"--deny-tool=*",
 		"--disable-builtin-mcps",
 		"--no-custom-instructions",
 		"--no-ask-user",

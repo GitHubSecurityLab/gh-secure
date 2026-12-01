@@ -112,7 +112,10 @@ func copilotCommand(ctx context.Context, binary, prompt, dir string, environment
 	}
 	command := exec.CommandContext(ctx, binary,
 		"--prompt", prompt, "--model", "auto", "--silent",
-		"--available-tools=", "--deny-tool=*", "--disable-builtin-mcps",
+		"--available-tools=",
+		// Copilot permission rules require named kinds, not a bare "*".
+		"--deny-tool", "shell", "read", "write", "memory", "url",
+		"--disable-builtin-mcps",
 		"--no-custom-instructions", "--no-ask-user", "--no-auto-update", "--trust-folder")
 	command.Dir = dir
 	// Do not load user hooks, MCP servers, plugins or other executable settings.

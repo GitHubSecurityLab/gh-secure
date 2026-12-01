@@ -1,11 +1,13 @@
 # 008: Enable workflow artifact attestations
 
-Status: In progress
+Status: Done
 Depends on: 005
 
-Implementation authorized 2026-10-30. Maintainer acceptance and any real
-Copilot/model-quality evaluation remain pending. The shipping Bash extension
-and task 006's release/cutover gates are unchanged.
+Implementation authorized 2026-10-30; completion recorded 2026-12-01 against
+the offline acceptance criteria below. The optional live Copilot trial has not
+produced a validated suggestion; this remains an explicit limitation, not
+model-quality evidence. The shipping Bash extension and task 006's
+release/cutover gates are unchanged.
 
 ## Context
 
@@ -143,11 +145,12 @@ Post-correction offline evidence:
 Remaining limitations: the adoption heuristic intentionally accepts conditional,
 or incomplete provenance configuration as adoption. Scripts, reusable workflows
 and dynamic publishers may need manual review. Automatic patches remain
-OCI-only and require explicit effective token permissions. No real Copilot
-invocation/model-quality trial or live target test has been performed.
+OCI-only and require explicit effective token permissions. The synthetic
+Copilot invocation described below failed before producing a suggestion;
+there is no successful live model-quality trial or live target test.
 
-Branch: `trevrosen-task-006-release-preparation`.
-Task 006 release preparation remains in the same PR; publication, uploaded
+Original implementation branch: `trevrosen-task-006-release-preparation`.
+Task 006 release preparation shared that implementation PR; publication, uploaded
 release/install/upgrade/runtime evidence and Bash retirement remain separate
 unfulfilled gates requiring their existing approvals.
 
@@ -176,5 +179,41 @@ are inspectable files.
 
 Post-change validation passed: Go 1.27.3 `make check test-race vet`,
 Go 1.26.7 offline tests for `internal/provenance`, `internal/github` and
-`internal/cmd`, and `git diff --check`. No model calls or live target
-operations were used.
+`internal/cmd`, and `git diff --check`. No model calls or live target operations
+were used for that post-change validation.
+
+### Completion and optional live-evaluation limitation
+
+On 2026-11-17, with explicit maintainer consent, one real Copilot CLI
+invocation was attempted through the existing `AssistanceTarget` and `Assist`
+validation path. Its only input was the synthetic `originalImageWorkflow`
+Docker publish fixture in a disposable local Git repository whose origin was
+`https://github.com/o/r.git`; no real repository or workflow was read. Copilot
+returned a nonzero result, so no suggestion reached the validator. A
+credential-free, network-disabled reproduction with Copilot CLI 1.0.109
+identified the startup error: it rejects `--deny-tool=*`. The integration now
+retains the empty tool allowlist and uses documented explicit deny rules for
+shell, file reads and writes, memory, and URL access. Isolated Copilot state,
+disabled hooks, MCPs and custom instructions, the three-minute timeout,
+one-MiB response limit and existing suggestion validator remain unchanged.
+Provider stderr remains suppressed to avoid exposing workflows or credentials.
+Focused offline coverage checks the supported deny-rule arguments alongside
+the existing isolation assertions.
+
+On 2026-12-01 the branch was refreshed against `origin/main`, including the
+contributor's explicit-disabled-settings change. A new CLI version check was
+blocked by the sandbox denying cache extraction under
+`~/Library/Caches/copilot/pkg/darwin-arm64`; no further model call was made.
+The previously observed CLI version is 1.0.109 and the configured model is
+`auto`; no underlying model or successful suggestion was observed. A live
+trial is optional under this task's offline acceptance criteria and is
+retained as an unverified limitation. Completing task 008 does not authorize
+Bash retirement or satisfy task 006's release/cutover gates.
+
+Completion validation on 2026-12-01: Go 1.27.3 `make check`, `make test-race`
+and `make vet` passed; `GOTOOLCHAIN=go1.27.4 make vulncheck` reported no
+vulnerabilities. `make check` included the build through `make build`,
+offline fixtures, hook regression tests and lint with zero issues. The
+sandbox prevented golangci-lint cache writes, generating warnings but not
+failing analysis. `git diff --check` passed. No live model-quality success,
+publishing, release or cutover evidence is claimed.
