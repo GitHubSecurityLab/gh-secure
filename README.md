@@ -4,7 +4,14 @@
 
 A [GitHub CLI](https://cli.github.com) extension to enable security features on public repositories, following best practices from the [GitHub Security Lab](https://securitylab.github.com/).
 
-### Everything we'll cover is free for open source
+### Free for open source
+
+The recommended settings are available at no cost for public GitHub
+repositories. Private and internal repositories can have different product
+requirements: GitHub Secret Protection is required for secret scanning and
+push protection, and GitHub Code Security may be required for CodeQL default
+setup. Private vulnerability reporting is available only for public
+repositories.
 
 - Prevent malicious actors from exploiting vulnerabilities in your project
 - Protect your private assets by preventing secrets from leaking to the internet
@@ -14,7 +21,10 @@ A [GitHub CLI](https://cli.github.com) extension to enable security features on 
 
 ### No security or coding skills needed
 
-Only an open source project on GitHub where you have admin access.
+An open source project on GitHub where you have admin access is the simplest
+starting point. For private/internal organization repositories, check the
+product prerequisites below and ask an organization or enterprise
+administrator about licenses or enforced security configurations.
 
 ## How do I use it? 
 
@@ -34,10 +44,32 @@ You can also use it from the GitHub Copilot CLI or the GitHub Copilot App, or an
 gh extension install GitHubSecurityLab/gh-secure
 ```
 
+The Bash extension remains the shipping version until the Go port completes its
+release and cutover checks. See the [release and rollback guide](./docs/release.md)
+for the current status and migration instructions.
+
 ### Prerequisites
 
 - [GitHub CLI](https://cli.github.com) (`gh`) installed and authenticated
-- Admin or maintainer permissions on the target repository
+- Admin or maintain permissions reported for the target repository
+
+The Go development build reports `public`, `private`, or `internal` visibility.
+Private/internal repositories omit private vulnerability reporting from default
+enablement; explicitly selecting it reports **not applicable** without a
+request. Not-applicable checks are excluded from status totals. Secret
+Protection entitlement is not inferred from a disabled setting or an
+ambiguous API error. Like the Bash extension, the Go build enables push
+protection but does not enable base secret scanning; private/internal push
+protection writes require existing secret scanning to be enabled. Enforced
+organization/enterprise security configurations are shown as policy-managed.
+On non-public or unknown-visibility repositories, a failed or ambiguous
+configuration lookup blocks writes, including when a 404 could mean either no
+configuration or insufficient access. Contact the responsible administrator
+to verify policy. The enablement preflight still requires reported admin or
+maintain permission; it does not currently admit organization security managers.
+
+The root Bash extension remains the shipping implementation and has not been
+changed by this Go-port work.
 
 ## Usage
 
@@ -51,6 +83,55 @@ gh secure --yes --dry-run                  # Preview what would be enabled
 gh secure status                           # Check current feature status
 gh secure status --repo owner/repo         # Check status of specific repo
 ```
+
+### Enable workflow attestations (Go development binary)
+
+Normal Go `gh secure` and `gh secure status` invocations now inspect the
+default branch's workflow source for provenance attestation adoption.
+This read-only check does not query Actions runs or registries and never invokes
+Copilot. Once recognizable provenance configuration is found, the adoption
+check stops: it does not audit every publisher, validate best practices, or
+prove that any published artifact is attested. Without adoption evidence,
+recognized publishers lacking an identifiable attestation path and unresolved
+scripts/actions are reported separately.
+Explicit feature selectors retain their existing scope.
+SBOM attestations do not establish provenance adoption or stop the scan,
+including `actions/attest-sbom` and the unified `actions/attest` in SBOM mode.
+
+Run the same source-only check separately or request local enablement assistance:
+
+```bash
+./bin/gh-secure provenance --repo owner/repo
+./bin/gh-secure provenance assist --workflow .github/workflows/release.yml --job publish --consent
+```
+
+Publisher recognition includes Docker build/push, npm, PyPI, crates.io,
+RubyGems and Maven publishing commands/actions, plus shell `gh release create`
+and `gh release upload`. This identifies workflow configuration to improve,
+not existing packages or release assets. Unknown actions, scripts and reusable
+workflows require manual review; uploads/caches alone are not publishers.
+The existing six settings checks and five enablement groups retain their totals;
+workflow configuration is reported separately.
+
+This feature only helps enable attestations. It does not query published
+artifacts, registries, run history or existing attestation bundles, and it does
+not perform cryptographic verification. Use `gh attestation verify` to verify
+an attested artifact.
+
+Optional `assist` sends the selected workflow/evidence to your local Copilot
+using your account allowance, with model tools disabled. The
+invocation uses an isolated Copilot configuration with hooks and IDE
+auto-connect disabled; it does not load your usual Copilot configuration or
+MCP server definitions. Authentication may require an explicitly exported
+`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` available to the process.
+The initial automatic suggestion path supports unambiguous OCI build/push
+configuration; package/release publishers receive manual guidance.
+It references the future build step's digest output, without needing an
+existing artifact or digest. It requires a clean matching checkout and
+explicit token permissions, validates an additive pinned-action suggestion,
+and prints an **unapplied patch**. You review/apply it and handle commits, pushes
+and PR creation. `--dry-run` never invokes Copilot. Existing outputs are not
+retroactively attested, and a generated patch is not evidence of repair.
 
 ### Flags
 
@@ -83,20 +164,24 @@ Branch protection blocks unwanted changes to your project. Prevent accidental or
 
 ### 2. Private Vulnerability Reporting
 Security Policy and Private Vulnerability Reporting (PVR) create a safe path for reporting vulnerabilities before they go public. Make it easy for people external to the project, such as users and security researchers, to report security bugs privately. [Documentation](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
+PVR applies only to public repositories; private/internal repositories do not include it in default Go enablement.
 
 ### 3. Secret Scanning
 Sensitive data like API keys, tokens, and passwords can accidentally be committed to your repository. Secret scanning with push protection guards over 300 token types and patterns from more than 180 service providers. [Documentation](https://docs.github.com/code-security/secret-scanning/about-secret-scanning)
+Organization-owned private/internal repositories require GitHub Secret Protection for secret scanning and push protection. Both implementations enable push protection only; neither enables base secret scanning. The Go development build will not infer entitlement from a disabled status or an ambiguous response.
 
 ### 4. Dependabot
 Dependabot keeps your dependencies safe effortlessly. Automatically checks your dependencies for known vulnerabilities and create pull requests to update them to safe versions. This saves you the hassle of manual checks and blocks threats. [Documentation](https://docs.github.com/en/code-security/getting-started/dependabot-quickstart-guide)
 
 ### 5. Code Scanning (CodeQL)
 GitHub code scanning automatically detects common security vulnerabilities in your project and in your pull requests. Resolve them manually or with the help of Copilot Autofix AI-powered suggestions, before they are exploited against you and your users. [Documentation](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning)
+Private/internal repositories may require GitHub Code Security; confirm plan availability and organization policy before enabling CodeQL default setup.
 
 ## Troubleshooting
 
 ### "403 Forbidden" Errors
 Ensure you have admin or maintain permissions on the repository. For org repos, you may need `admin:org` scope — run `gh auth refresh -s admin:org`.
+An enforced organization/enterprise security configuration, an unverified configuration lookup, or a missing product entitlement can also block changes; ask the appropriate administrator rather than retrying the mutation.
 
 ### Code Scanning Fails
 Ensure the repository contains [supported languages](https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/) and that code scanning is available for your plan.
@@ -136,6 +221,18 @@ All of these settings can be reverted at any time from your repository settings,
 ### Will my project be secure?
 
 These features significantly raise the security baseline of your project, but no tool can guarantee complete security. They help you detect and prevent common issues — leaked secrets, known vulnerable dependencies, code-level vulnerabilities, and unauthorized changes — but security is an ongoing process. Regularly review alerts, keep dependencies up to date, and follow the [GitHub Security Documentation](https://docs.github.com/en/code-security) for additional best practices.
+
+## Development
+
+The shipping extension is still the root Bash script. The Go implementation
+covers status and feature enablement, with offline tests and build/test/vet CI.
+Build and validate it separately as described in
+[Contributing](./CONTRIBUTING.md#go-port).
+
+Implementation prompts live in the [Go port development guide](./docs/README.md), including
+the [specification](./docs/spec.md), [architecture](./docs/architecture/README.md),
+the [task queue](./docs/tasks/README.md), and the [release guide](./docs/release.md).
+Installation remains unchanged until the port's acceptance and cutover gates pass.
 
 ## License
 
