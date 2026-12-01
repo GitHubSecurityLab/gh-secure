@@ -25,8 +25,9 @@ decisions merely because the files are numbered.
 
 Task 008 meets its offline acceptance criteria. Its workflow check detects
 attestation adoption and stops early; optional local assistance suggests
-enablement patches. The Copilot startup flag defect is fixed, but no live
-suggestion has passed validation; model quality remains unverified. Runtime
+enablement patches. Copilot CLI startup and wrapped-output defects are fixed;
+a synthetic live suggestion passed validation, but broader model quality
+remains unverified. Runtime
 artifact/attestation resolution and verification are out of scope. The Bash
 extension remains shipping, and task 006's release/cutover gates remain open.
 

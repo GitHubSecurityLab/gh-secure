@@ -4,10 +4,10 @@ Status: Done
 Depends on: 005
 
 Implementation authorized 2026-10-30; completion recorded 2026-12-01 against
-the offline acceptance criteria below. The optional live Copilot trial has not
-produced a validated suggestion; this remains an explicit limitation, not
-model-quality evidence. The shipping Bash extension and task 006's
-release/cutover gates are unchanged.
+the offline acceptance criteria below. An optional live Copilot trial on a
+synthetic fixture produced a suggestion that passed the unchanged validator;
+this is a single smoke test, not broad model-quality evidence. The shipping
+Bash extension and task 006's release/cutover gates are unchanged.
 
 ## Context
 
@@ -145,9 +145,9 @@ Post-correction offline evidence:
 Remaining limitations: the adoption heuristic intentionally accepts conditional,
 or incomplete provenance configuration as adoption. Scripts, reusable workflows
 and dynamic publishers may need manual review. Automatic patches remain
-OCI-only and require explicit effective token permissions. The synthetic
-Copilot invocation described below failed before producing a suggestion;
-there is no successful live model-quality trial or live target test.
+OCI-only and require explicit effective token permissions. The live Copilot
+evidence below is one synthetic-fixture smoke test; there is no broader
+model-quality evaluation or live target test.
 
 Original implementation branch: `trevrosen-task-006-release-preparation`.
 Task 006 release preparation shared that implementation PR; publication, uploaded
@@ -201,19 +201,33 @@ Focused offline coverage checks the supported deny-rule arguments alongside
 the existing isolation assertions.
 
 On 2026-12-01 the branch was refreshed against `origin/main`, including the
-contributor's explicit-disabled-settings change. A new CLI version check was
-blocked by the sandbox denying cache extraction under
-`~/Library/Caches/copilot/pkg/darwin-arm64`; no further model call was made.
-The previously observed CLI version is 1.0.109 and the configured model is
-`auto`; no underlying model or successful suggestion was observed. A live
-trial is optional under this task's offline acceptance criteria and is
-retained as an unverified limitation. Completing task 008 does not authorize
-Bash retirement or satisfy task 006's release/cutover gates.
+contributor's explicit-disabled-settings change. With the maintainer's
+authorization to retry, the same synthetic fixture was rerun through `Assist`
+outside the local command sandbox (which blocks Copilot's package cache under
+`~/Library/Caches/copilot`). Copilot then exited successfully, but its
+`--silent` text output is hard-wrapped for display: it inserted raw newlines
+and dropped indentation inside the JSON string, so the strict decoder
+correctly rejected it. The integration now requests `--output-format json` and
+takes the final `assistant.message` content from the JSONL event stream. It
+rejects malformed events, missing content and any tool request, keeps the
+one-MiB response limit, and caps the larger event stream at 16 MiB. Focused
+offline coverage checks the flag and the JSONL extraction boundaries.
+
+The rerun with Copilot CLI 1.0.109 and model `auto` (routed to `gpt-6-luna`)
+returned a suggestion that passed the unchanged validator. It added job
+permissions copied from the workflow, `id-token: write`,
+`attestations: write`, and the pinned `actions/attest` step with the expected
+subject name, step-output digest and `push-to-registry: true`. The resulting
+patch passed `git apply --check` and was not applied. Provider stderr was
+captured only by the temporary harness, was empty and was not added to the
+product. Completing task 008 does not authorize Bash retirement or satisfy
+task 006's release/cutover gates.
 
 Completion validation on 2026-12-01: Go 1.27.3 `make check`, `make test-race`
 and `make vet` passed; `GOTOOLCHAIN=go1.27.4 make vulncheck` reported no
 vulnerabilities. `make check` included the build through `make build`,
 offline fixtures, hook regression tests and lint with zero issues. The
 sandbox prevented golangci-lint cache writes, generating warnings but not
-failing analysis. `git diff --check` passed. No live model-quality success,
-publishing, release or cutover evidence is claimed.
+failing analysis. `git diff --check` passed. Beyond the synthetic smoke test
+above, no live model-quality, publishing, release or cutover evidence is
+claimed.

@@ -98,7 +98,48 @@ func (CopilotModel) Suggest(ctx context.Context, prompt string) ([]byte, error) 
 		}
 		return nil, fmt.Errorf("%w: Copilot failed; isolated configuration may require COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN; check authentication, remaining quota, CLI compatibility, and permissions", ErrAssistanceUnavailable)
 	}
-	return output.Bytes(), nil
+	return copilotResponse(output.Bytes())
+}
+
+// copilotResponse returns the final assistant message from Copilot JSONL output.
+// Text output is hard-wrapped for display, which corrupts JSON string content.
+func copilotResponse(stream []byte) ([]byte, error) {
+	var content []byte
+	found := false
+	for _, line := range bytes.Split(stream, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var event struct {
+			Type string          `json:"type"`
+			Data json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(line, &event); err != nil {
+			return nil, fmt.Errorf("%w: Copilot returned malformed JSONL output; check CLI compatibility", ErrAssistanceUnavailable)
+		}
+		if event.Type != "assistant.message" {
+			continue
+		}
+		var message struct {
+			Content      *string           `json:"content"`
+			ToolRequests []json.RawMessage `json:"toolRequests"`
+		}
+		if err := json.Unmarshal(event.Data, &message); err != nil || message.Content == nil {
+			return nil, fmt.Errorf("%w: Copilot returned an unrecognized assistant message; check CLI compatibility", ErrAssistanceUnavailable)
+		}
+		if len(message.ToolRequests) > 0 {
+			return nil, errors.New("copilot requested tools; suggestion discarded")
+		}
+		content, found = []byte(*message.Content), true
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: Copilot returned no assistant message", ErrAssistanceUnavailable)
+	}
+	if len(content) > maxModelResponse {
+		return nil, errors.New("model response exceeds 1 MiB")
+	}
+	return content, nil
 }
 
 func copilotCommand(ctx context.Context, binary, prompt, dir string, environment []string) (*exec.Cmd, error) {
@@ -111,7 +152,7 @@ func copilotCommand(ctx context.Context, binary, prompt, dir string, environment
 		return nil, fmt.Errorf("disable Copilot hooks: %w", err)
 	}
 	command := exec.CommandContext(ctx, binary,
-		"--prompt", prompt, "--model", "auto", "--silent",
+		"--prompt", prompt, "--model", "auto", "--silent", "--output-format", "json",
 		"--available-tools=",
 		// Copilot permission rules require named kinds, not a bare "*".
 		"--deny-tool", "shell", "read", "write", "memory", "url",
@@ -138,11 +179,18 @@ func modelEnvironment(values []string) []string {
 	return out
 }
 
+const (
+	maxModelResponse = 1 << 20
+	// The JSONL event stream echoes the prompt and reports progress, so it is
+	// larger than the response it carries.
+	maxCopilotStream = 16 << 20
+)
+
 type limitedBuffer struct{ bytes.Buffer }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > 1<<20 {
-		return 0, errors.New("model response exceeds 1 MiB")
+	if b.Len()+len(p) > maxCopilotStream {
+		return 0, errors.New("copilot output exceeds 16 MiB")
 	}
 	return b.Buffer.Write(p)
 }

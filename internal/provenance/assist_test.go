@@ -338,6 +338,9 @@ func TestCopilotCommandIsolatesExecutableUserConfiguration(t *testing.T) {
 		slices.Contains(command.Args, "--deny-tool=*") {
 		t.Fatal("expected documented tool permission kinds instead of an unsupported wildcard rule")
 	}
+	if format := slices.Index(command.Args, "--output-format"); format < 0 || format+1 >= len(command.Args) || command.Args[format+1] != "json" {
+		t.Fatal("expected JSONL output; text output is hard-wrapped and corrupts JSON responses")
+	}
 	for _, flag := range []string{
 		"--available-tools=",
 		"--disable-builtin-mcps",
@@ -352,5 +355,39 @@ func TestCopilotCommandIsolatesExecutableUserConfiguration(t *testing.T) {
 		if !found {
 			t.Fatalf("missing isolation flag %s", flag)
 		}
+	}
+}
+
+func TestCopilotResponseUsesFinalAssistantMessageFromJSONL(t *testing.T) {
+	long := `{"Workflow":"w.yml","Content":"` + strings.Repeat("x", 200) + `\n  indented"}`
+	event := func(kind string, data any) string {
+		line, err := json.Marshal(map[string]any{"type": kind, "data": data})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(line) + "\n"
+	}
+	stream := event("session.start", map[string]any{"version": 1}) +
+		event("assistant.fusion_phase_completed", map[string]any{"content": "draft"}) +
+		event("assistant.message", map[string]any{"content": long, "toolRequests": []any{}}) +
+		event("result", nil)
+	got, err := copilotResponse([]byte(stream))
+	if err != nil || string(got) != long {
+		t.Fatalf("got %q, %v", got, err)
+	}
+
+	tests := map[string]string{
+		"no assistant message": event("session.start", nil),
+		"malformed line":       "not json\n",
+		"missing content":      event("assistant.message", map[string]any{"toolRequests": []any{}}),
+		"tool request":         event("assistant.message", map[string]any{"content": long, "toolRequests": []any{map[string]any{"name": "shell"}}}),
+		"oversized":            event("assistant.message", map[string]any{"content": strings.Repeat("x", maxModelResponse+1)}),
+	}
+	for name, stream := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got, err := copilotResponse([]byte(stream)); err == nil {
+				t.Fatalf("accepted %q", got)
+			}
+		})
 	}
 }
