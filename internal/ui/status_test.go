@@ -143,7 +143,7 @@ func TestRenderStatusTablePlainWhenPiped(t *testing.T) {
 	}
 }
 
-func TestRenderStatusTableColorsStatesWhenEnabled(t *testing.T) {
+func TestRenderTerminalStatusColorsAndAlignsStates(t *testing.T) {
 	var out bytes.Buffer
 	report := security.StatusReport{Checks: []security.Check{
 		{ID: security.LegacyProtection, Label: "Legacy branch protection", Inspection: security.Inspection{State: security.Enabled}},
@@ -154,27 +154,23 @@ func TestRenderStatusTableColorsStatesWhenEnabled(t *testing.T) {
 	if err := streams.RenderStatus(report); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"} {
+	styledStates := []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"}
+	for _, text := range styledStates {
 		if !strings.Contains(out.String(), text) {
-			t.Errorf("colored status table missing %q in:\n%q", text, out.String())
+			t.Errorf("colored status missing %q in:\n%q", text, out.String())
 		}
 	}
-	plain := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "").Replace(out.String())
-	tableStart := strings.Index(plain, "\nCheck")
-	if tableStart < 0 {
-		t.Fatalf("status table missing from colored output:\n%s", plain)
-	}
-	lines := strings.Split(plain[tableStart+1:], "\n")
+	stripColor := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "")
 	var stateColumns []int
-	for _, line := range lines[1:] {
-		for _, state := range []string{"enabled", "unknown", "disabled"} {
-			if strings.HasSuffix(line, state) {
-				stateColumns = append(stateColumns, strings.Index(line, state))
+	for _, line := range strings.Split(out.String(), "\n") {
+		for _, state := range styledStates {
+			if prefix, ok := strings.CutSuffix(line, state); ok {
+				stateColumns = append(stateColumns, len([]rune(stripColor.Replace(prefix))))
 			}
 		}
 	}
 	if len(stateColumns) != 3 || stateColumns[0] != stateColumns[1] || stateColumns[0] != stateColumns[2] {
-		t.Errorf("status values are not aligned in colored output: columns=%v\n%s", stateColumns, plain)
+		t.Errorf("status values are not aligned in colored output: columns=%v\n%s", stateColumns, stripColor.Replace(out.String()))
 	}
 }
 

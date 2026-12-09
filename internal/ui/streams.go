@@ -18,25 +18,38 @@ type Streams struct {
 	ErrOut io.Writer
 	// CanPrompt reports whether interactive input is available, independent of styling.
 	CanPrompt bool
-	// TerminalOutput reports whether normal output is connected to a terminal.
+	// TerminalOutput selects the terminal layout, including when forced.
 	TerminalOutput bool
-	// ColorEnabled is true only when terminal output supports styling and NO_COLOR is unset.
+	// ColorEnabled is true only when stdout is a terminal and color is supported and allowed.
 	ColorEnabled bool
+	richErrors   bool
+	errorColor   bool
+	width        int
 }
 
 // SystemStreams uses the process's standard streams and GitHub CLI terminal conventions.
 // Prompt capability depends on actual terminal input, not forced terminal output.
 func SystemStreams() Streams {
 	terminal := term.FromEnv()
-	terminalOutput := term.IsTerminal(os.Stdout)
-	_, noColor := os.LookupEnv("NO_COLOR")
+	terminalOutput, richErrors := terminal.IsTerminalOutput(), term.IsTerminal(os.Stderr)
+	width := 0
+	if terminalOutput || richErrors {
+		if terminalWidth, _, err := terminal.Size(); err == nil {
+			width = terminalWidth
+		}
+	}
+	_, noColorSet := os.LookupEnv("NO_COLOR")
+	noColor := noColorSet || term.IsColorDisabled()
 	return Streams{
 		In:             terminal.In(),
 		Out:            terminal.Out(),
 		ErrOut:         terminal.ErrOut(),
 		CanPrompt:      term.IsTerminal(os.Stdin),
 		TerminalOutput: terminalOutput,
-		ColorEnabled:   outputColorEnabled(terminalOutput, noColor, terminal.IsColorEnabled()),
+		ColorEnabled:   outputColorEnabled(term.IsTerminal(os.Stdout), noColor, terminal.IsColorEnabled()),
+		richErrors:     richErrors,
+		errorColor:     !noColor,
+		width:          width,
 	}
 }
 

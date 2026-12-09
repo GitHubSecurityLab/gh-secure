@@ -84,9 +84,10 @@ gh secure status                           # Check current feature status
 gh secure status --repo owner/repo         # Check status of specific repo
 ```
 
-The Go development build presents status and enablement plans in
-plain-text tables. It adds color only when standard output is a terminal and
-`NO_COLOR` is unset; redirected and piped output remains uncolored.
+The Go development binary uses headings and icons in terminals, and plain-text
+tables for redirected status and plan output. Set `NO_COLOR=1` to keep the
+terminal layout without color. `GH_FORCE_TTY` can select the terminal layout
+when piping output, but does not enable color on a pipe.
 
 ### Enable workflow attestations (Go development binary)
 
