@@ -4,14 +4,7 @@
 
 A [GitHub CLI](https://cli.github.com) extension to enable security features on public repositories, following best practices from the [GitHub Security Lab](https://securitylab.github.com/).
 
-### Free for open source
-
-The recommended settings are available at no cost for public GitHub
-repositories. Private and internal repositories can have different product
-requirements: GitHub Secret Protection is required for secret scanning and
-push protection, and GitHub Code Security may be required for CodeQL default
-setup. Private vulnerability reporting is available only for public
-repositories.
+### Everything we'll cover is free for open source
 
 - Prevent malicious actors from exploiting vulnerabilities in your project
 - Protect your private assets by preventing secrets from leaking to the internet
@@ -19,12 +12,13 @@ repositories.
 - Prevent unwanted access and modifications to your project
 - Prevent 0-days and exploits by keeping your security vulnerabilities private until they're fixed
 
+Private and internal repositories can have different product requirements: GitHub Secret Protection is required for secret scanning and push protection, and GitHub Code Security may be required for CodeQL default setup. Private vulnerability reporting is available only for public repositories.
+
 ### No security or coding skills needed
 
-An open source project on GitHub where you have admin access is the simplest
-starting point. For private/internal organization repositories, check the
-product prerequisites below and ask an organization or enterprise
-administrator about licenses or enforced security configurations.
+Only an open source project on GitHub where you have admin access.
+
+For private/internal organization repositories, check the product prerequisites below and ask an organization or enterprise administrator about licenses or enforced security configurations.
 
 ## How do I use it? 
 
@@ -44,32 +38,14 @@ You can also use it from the GitHub Copilot CLI or the GitHub Copilot App, or an
 gh extension install GitHubSecurityLab/gh-secure
 ```
 
-The Bash extension remains the shipping version until the Go port completes its
-release and cutover checks. See the [release and rollback guide](./docs/release.md)
-for the current status and migration instructions.
+The Bash extension remains the shipping version until the Go port completes its release and cutover checks. See the [release and rollback guide](./docs/release.md) for the current status and migration instructions.
 
 ### Prerequisites
 
 - [GitHub CLI](https://cli.github.com) (`gh`) installed and authenticated
 - Admin or maintain permissions reported for the target repository
 
-The Go development build reports `public`, `private`, or `internal` visibility.
-Private/internal repositories omit private vulnerability reporting from default
-enablement; explicitly selecting it reports **not applicable** without a
-request. Not-applicable checks are excluded from status totals. Secret
-Protection entitlement is not inferred from a disabled setting or an
-ambiguous API error. Like the Bash extension, the Go build enables push
-protection but does not enable base secret scanning; private/internal push
-protection writes require existing secret scanning to be enabled. Enforced
-organization/enterprise security configurations are shown as policy-managed.
-On non-public or unknown-visibility repositories, a failed or ambiguous
-configuration lookup blocks writes, including when a 404 could mean either no
-configuration or insufficient access. Contact the responsible administrator
-to verify policy. The enablement preflight still requires reported admin or
-maintain permission; it does not currently admit organization security managers.
-
-The root Bash extension remains the shipping implementation and has not been
-changed by this Go-port work.
+The Go development build reports `public`, `private`, or `internal` visibility. Private/internal repositories omit private vulnerability reporting from default enablement; explicitly selecting it reports **not applicable** without a request. Not-applicable checks are excluded from status totals. Like the Bash extension, the Go build enables push protection but does not enable base secret scanning; private/internal push protection writes require existing secret scanning to be enabled, and Secret Protection entitlement is never inferred from a disabled setting or an ambiguous API error. Enforced organization/enterprise security configurations are shown as policy-managed. On non-public or unknown-visibility repositories, a failed or ambiguous configuration lookup blocks writes; contact the responsible administrator to verify policy. The enablement preflight requires reported admin or maintain permission; it does not currently admit organization security managers.
 
 ## Usage
 
@@ -84,59 +60,27 @@ gh secure status                           # Check current feature status
 gh secure status --repo owner/repo         # Check status of specific repo
 ```
 
-The Go development binary uses headings and icons in terminals, and plain-text
-tables for redirected status and plan output. Set `NO_COLOR=1` to keep the
-terminal layout without color. `GH_FORCE_TTY` can select the terminal layout
-when piping output, but does not enable color on a pipe.
+The Go development binary uses headings and icons in terminals, and plain-text tables for redirected status and plan output. Set `NO_COLOR=1` to keep the terminal layout without color. `GH_FORCE_TTY` can select the terminal layout when piping output, but does not enable color on a pipe.
 
-### Enable workflow attestations (Go development binary)
+### Check workflow attestations, then optionally get help (Go development binary)
 
-Normal Go `gh secure` and `gh secure status` invocations now inspect the
-default branch's workflow source for provenance attestation adoption.
-This read-only check does not query Actions runs or registries and never invokes
-Copilot. Once recognizable provenance configuration is found, the adoption
-check stops: it does not audit every publisher, validate best practices, or
-prove that any published artifact is attested. Without adoption evidence,
-recognized publishers lacking an identifiable attestation path and unresolved
-scripts/actions are reported separately.
-Explicit feature selectors retain their existing scope.
-SBOM attestations do not establish provenance adoption or stop the scan,
-including `actions/attest-sbom` and the unified `actions/attest` in SBOM mode.
-
-Run the same source-only check separately or request local enablement assistance:
+**1. Check.** `provenance` reads the workflows on the repository's default branch and looks for recognizable [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations) configuration. It changes no files and does not verify published artifacts (use `gh attestation verify` for that). Run it from anywhere; `gh secure` and `gh secure status` without feature selectors run the same check.
 
 ```bash
 ./bin/gh-secure provenance --repo owner/repo
+```
+
+The check stops at the first recognizable provenance configuration. Otherwise it lists publishing jobs (Docker, npm, PyPI, crates.io, RubyGems, Maven, and `gh release create`/`upload`) that are **missing** attestations, and items to **review** that it cannot judge, such as reusable workflows, unknown actions, or conditional steps. Missing attestations, workflow entries it could not inspect, and errors make the command fail; review items alone do not. SBOM attestations do not count as provenance.
+
+**2. Optionally get help.** For a supported Docker publishing job, `provenance assist` asks GitHub Copilot to suggest attestation steps and prints a patch. It never edits files: you review and apply the patch, then commit, push, and open a pull request yourself. Other publishers get manual guidance.
+
+```bash
 ./bin/gh-secure provenance assist --workflow .github/workflows/release.yml --job publish --consent
 ```
 
-Publisher recognition includes Docker build/push, npm, PyPI, crates.io,
-RubyGems and Maven publishing commands/actions, plus shell `gh release create`
-and `gh release upload`. This identifies workflow configuration to improve,
-not existing packages or release assets. Unknown actions, scripts and reusable
-workflows require manual review; uploads/caches alone are not publishers.
-The existing six settings checks and five enablement groups retain their totals;
-workflow configuration is reported separately.
-
-This feature only helps enable attestations. It does not query published
-artifacts, registries, run history or existing attestation bundles, and it does
-not perform cryptographic verification. Use `gh attestation verify` to verify
-an attested artifact.
-
-Optional `assist` sends the selected workflow/evidence to your local Copilot
-using your account allowance, with model tools disabled. The
-invocation uses an isolated Copilot configuration with hooks and IDE
-auto-connect disabled; it does not load your usual Copilot configuration or
-MCP server definitions. Authentication may require an explicitly exported
-`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` available to the process.
-The initial automatic suggestion path supports unambiguous OCI build/push
-configuration; package/release publishers receive manual guidance.
-It references the future build step's digest output, without needing an
-existing artifact or digest. It requires a clean matching checkout and
-explicit token permissions, validates an additive pinned-action suggestion,
-and prints an **unapplied patch**. You review/apply it and handle commits, pushes
-and PR creation. `--dry-run` never invokes Copilot. Existing outputs are not
-retroactively attested, and a generated patch is not evidence of repair.
+- Run it inside a clean checkout of the repository (its root or any subdirectory) whose `HEAD` matches the inspected default-branch commit.
+- `--workflow` is the workflow file path from the repository root, and `--job` is the job's key under `jobs:` in that file. Both appear in the check's findings.
+- `--consent` is required because the full selected workflow file is sent to GitHub Copilot via the Copilot CLI, which uses your Copilot allowance. The Copilot CLI must be installed and authenticated; it runs with tools disabled and an isolated configuration, so authentication may need an exported `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN`. `--dry-run` inspects only and never contacts Copilot.
 
 ### Flags
 
@@ -229,15 +173,20 @@ These features significantly raise the security baseline of your project, but no
 
 ## Development
 
-The shipping extension is still the root Bash script. The Go implementation
-covers status and feature enablement, with offline tests and build/test/vet CI.
-Build and validate it separately as described in
-[Contributing](./CONTRIBUTING.md#go-port).
+The shipping extension is still the root Bash script. The Go implementation covers status, feature enablement, and workflow attestation checks, with offline tests and CI.
 
-Implementation prompts live in the [Go port development guide](./docs/README.md), including
-the [specification](./docs/spec.md), [architecture](./docs/architecture/README.md),
-the [task queue](./docs/tasks/README.md), and the [release guide](./docs/release.md).
-Installation remains unchanged until the port's acceptance and cutover gates pass.
+To build and run the Go binary locally (Go 1.26.7 or later and GNU Make):
+
+```bash
+git clone https://github.com/GitHubSecurityLab/gh-secure.git
+cd gh-secure
+make build                       # writes bin/gh-secure; never overwrites the root Bash script
+./bin/gh-secure status --repo owner/repo
+```
+
+Run the binary directly as `./bin/gh-secure`. Installing the checkout with `gh extension install .` would run the root Bash script, not the Go binary. See [Contributing](./CONTRIBUTING.md#go-port) for validation commands.
+
+Design documents live in the [Go port development guide](./docs/README.md), including the [specification](./docs/spec.md), [architecture](./docs/architecture/README.md), the [task queue](./docs/tasks/README.md), and the [release guide](./docs/release.md). Installation remains unchanged until the port's acceptance and cutover gates pass.
 
 ## License
 

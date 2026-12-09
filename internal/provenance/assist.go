@@ -25,7 +25,7 @@ const AttestStepName = "Attest build provenance"
 
 var errConditionalPublisher = errors.New("the OCI publisher or its job has an if: condition; automatic suggestions cannot confirm when it publishes, so use manual attestation guidance")
 
-// ErrAssistanceUnavailable signals that local Copilot could not supply a suggestion.
+// ErrAssistanceUnavailable signals that Copilot could not supply a suggestion.
 var ErrAssistanceUnavailable = errors.New("copilot assistance unavailable")
 
 // WorkflowTarget identifies source configuration to extend, not a published artifact.
@@ -77,7 +77,7 @@ type Model interface {
 	Suggest(context.Context, string) ([]byte, error)
 }
 
-// CopilotModel runs local Copilot with no model tools in an empty scratch folder.
+// CopilotModel runs the Copilot CLI with no model tools in an empty scratch folder.
 type CopilotModel struct{}
 
 // Suggest uses the user's allowance; no paid plan or fixed model is assumed.
