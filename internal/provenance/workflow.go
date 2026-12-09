@@ -15,16 +15,30 @@ type workflow struct {
 }
 
 type job struct {
+	If    string            `yaml:"if"`
 	Uses  string            `yaml:"uses"`
 	Env   map[string]string `yaml:"env"`
 	Steps []step            `yaml:"steps"`
 }
 
 type step struct {
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
 	With map[string]string `yaml:"with"`
 	Env  map[string]string `yaml:"env"`
+}
+
+// neverRuns recognizes only literal false conditions. Any other condition may
+// run, so it neither establishes nor rules out publication or provenance.
+func neverRuns(condition string) bool {
+	value := strings.TrimSpace(condition)
+	if inner, ok := strings.CutPrefix(value, "${{"); ok {
+		if inner, ok = strings.CutSuffix(inner, "}}"); ok {
+			value = strings.TrimSpace(inner)
+		}
+	}
+	return strings.EqualFold(value, "false")
 }
 
 var exactSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)

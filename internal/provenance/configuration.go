@@ -23,23 +23,40 @@ func AttestationConfiguration(data []byte, file string) (ConfigurationFinding, b
 	return workflowAdoption(w, file)
 }
 
+// Finding states. Only missing findings indicate a recognized publisher without
+// identifiable provenance; review findings are informational.
+const (
+	StateAdopted = "adopted"
+	StateMissing = "missing"
+	StateReview  = "review"
+)
+
+// workflowAdoption accepts only unconditional provenance configuration. A
+// condition might never run for published artifacts, so it needs review.
 func workflowAdoption(w workflow, file string) (ConfigurationFinding, bool) {
 	for _, key := range sortedJobs(w) {
-		for _, s := range w.Jobs[key].Steps {
-			if !stepDeclaresProvenance(s) {
+		j := w.Jobs[key]
+		if j.If != "" {
+			continue
+		}
+		for _, s := range j.Steps {
+			if s.If != "" || !stepDeclaresProvenance(s) {
 				continue
 			}
-			label := s.Uses
-			if label == "" {
-				label = "npm publisher with --provenance"
-			}
 			return ConfigurationFinding{
-				Workflow: file, Job: key, Publisher: label, State: "adopted",
+				Workflow: file, Job: key, Publisher: provenanceLabel(s), State: StateAdopted,
 				Detail: "provenance attestation configuration is present; adoption check stops here, without assessing correctness, completeness or published artifacts",
 			}, true
 		}
 	}
 	return ConfigurationFinding{}, false
+}
+
+func provenanceLabel(s step) string {
+	if s.Uses == "" {
+		return "npm publisher with --provenance"
+	}
+	return s.Uses
 }
 
 func stepDeclaresProvenance(s step) bool {
@@ -104,24 +121,54 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 	var findings []ConfigurationFinding
 	for _, key := range sortedJobs(w) {
 		j := w.Jobs[key]
+		if neverRuns(j.If) {
+			continue
+		}
 		if j.Uses != "" {
 			findings = append(findings, ConfigurationFinding{
-				Workflow: file, Job: key, Publisher: j.Uses, State: "review",
+				Workflow: file, Job: key, Publisher: j.Uses, State: StateReview,
 				Detail: "reusable workflow is not expanded; publication coverage is unknown",
 			})
 			continue
 		}
+		conditional := hasConditionalProvenance(j)
 		for i, s := range j.Steps {
-			if finding, relevant := stepConfiguration(s, i); relevant {
-				finding.Workflow, finding.Job = file, key
-				findings = append(findings, finding)
+			if neverRuns(s.If) {
+				continue
 			}
+			finding, relevant := stepConfiguration(s, i)
+			if !relevant {
+				continue
+			}
+			if conditional && finding.State == StateMissing {
+				finding.State = StateReview
+				finding.Detail = "recognized publisher shares a job with conditional provenance configuration; confirm the condition covers published artifacts"
+			}
+			finding.Workflow, finding.Job = file, key
+			findings = append(findings, finding)
 		}
 	}
 	return findings, nil
 }
 
+// hasConditionalProvenance reports provenance configuration in a job that
+// workflowAdoption rejected, which is only possible behind a live condition.
+func hasConditionalProvenance(j job) bool {
+	for _, s := range j.Steps {
+		if !neverRuns(s.If) && stepDeclaresProvenance(s) {
+			return true
+		}
+	}
+	return false
+}
+
 func stepConfiguration(s step, index int) (ConfigurationFinding, bool) {
+	if stepDeclaresProvenance(s) {
+		return ConfigurationFinding{
+			Publisher: provenanceLabel(s), State: StateReview,
+			Detail: "provenance configuration runs only under a condition; confirm it covers published artifacts",
+		}, true
+	}
 	kind := publisher(s)
 	if kind == "" && s.Uses != "" && !nonPublishingAction(s.Uses) {
 		kind = "unsupported"
@@ -129,21 +176,74 @@ func stepConfiguration(s step, index int) (ConfigurationFinding, bool) {
 	if kind == "" && s.Run == "" {
 		return ConfigurationFinding{}, false
 	}
-	if kind == "oci" && s.With["push"] == "false" {
-		return ConfigurationFinding{}, false
-	}
-	finding := ConfigurationFinding{Publisher: s.Uses, State: "review"}
+	finding := ConfigurationFinding{Publisher: s.Uses, State: StateReview}
 	if finding.Publisher == "" {
 		finding.Publisher = fmt.Sprintf("shell step %d", index+1)
+	}
+	if dockerBuildPush(s) {
+		switch dockerRegistryPush(s.With) {
+		case pushNever:
+			return ConfigurationFinding{}, false
+		case pushDynamic:
+			finding.Detail = "push or outputs is set by an expression; cannot determine whether images are published"
+			return finding, true
+		}
 	}
 	switch kind {
 	case "", "unsupported":
 		finding.Detail = "script or action is not expanded; cannot rule out publishing or establish provenance configuration"
 	default:
-		finding.State = "missing"
+		finding.State = StateMissing
 		finding.Detail = "recognized " + kind + " publisher has no identifiable attestation path; publisher-native provenance may exist"
 	}
 	return finding, true
+}
+
+type registryPush int
+
+const (
+	pushNever registryPush = iota
+	pushLiteral
+	pushDynamic
+)
+
+func dockerBuildPush(s step) bool {
+	action, _, _ := strings.Cut(strings.ToLower(s.Uses), "@")
+	return action == "docker/build-push-action"
+}
+
+// dockerRegistryPush follows docker/build-push-action defaults: images are
+// built locally unless push is true or an output exports to a registry.
+func dockerRegistryPush(with map[string]string) registryPush {
+	push, outputs := strings.TrimSpace(with["push"]), with["outputs"]
+	if strings.EqualFold(push, "true") || registryOutput(outputs) {
+		return pushLiteral
+	}
+	if strings.Contains(push, "${{") || strings.Contains(outputs, "${{") {
+		return pushDynamic
+	}
+	return pushNever
+}
+
+// registryOutput recognizes newline-separated outputs whose CSV attributes
+// export to a registry: type=registry, or type=image with push=true.
+func registryOutput(outputs string) bool {
+	for _, line := range strings.Split(outputs, "\n") {
+		attributes := make(map[string]string)
+		for _, field := range strings.Split(line, ",") {
+			key, value, _ := strings.Cut(strings.TrimSpace(field), "=")
+			attributes[strings.ToLower(key)] = strings.TrimSpace(value)
+		}
+		switch strings.ToLower(attributes["type"]) {
+		case "registry":
+			return true
+		case "image":
+			if strings.EqualFold(attributes["push"], "true") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func sortedJobs(w workflow) []string {
@@ -186,7 +286,7 @@ func RenderConfiguration(findings []ConfigurationFinding, sha string) (string, b
 	issue := false
 	for _, f := range findings {
 		fmt.Fprintf(&out, "  %s %s job %s [%s]: %s\n", f.State, f.Workflow, f.Job, f.Publisher, f.Detail)
-		issue = issue || f.State != "adopted"
+		issue = issue || f.State != StateAdopted
 	}
 	if len(findings) == 0 {
 		out.WriteString("  No recognized distribution publishers found; this is not proof that this repository publishes nothing.\n")

@@ -28,13 +28,15 @@ Stop early when recognizable provenance configuration exists in any inspected
 workflow: official build-provenance actions,
 literal npm provenance publishing, explicit Docker provenance, or explicit PyPI
 attestations. Report "adopted", not "verified"; intentionally do not audit its
-conditions, correctness, permissions or coverage of every publisher. This
+correctness, permissions or coverage of every publisher. This
 maintainer-approved adoption heuristic accepts best-practice misses.
 SBOM-only configuration does not establish provenance adoption and must not
 stop source retrieval or suppress publisher findings. This includes both
 `actions/attest-sbom` and unified `actions/attest` with `sbom-path`.
 The unified action's default provenance mode counts; a custom-predicate mode
-does not. Conditional provenance steps still count without evaluating `if:`.
+does not. Conditions are not evaluated: jobs and steps whose `if:` is literally
+false (`false` or `${{ false }}`) are ignored, and provenance configuration
+behind any other job or step condition is a review finding, not adoption.
 Without adoption evidence, report missing identifiable attestation paths for
 recognized publishers separately from unresolved scripts/actions/reusable workflows.
 Publisher-native provenance may exist and is not ruled out. Unknown scripts
@@ -57,6 +59,10 @@ and `gh release upload`. Release Actions remain generic review findings
 pending evidence-driven adapter selection. Actions uploads and caches alone
 are not distribution publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
+`docker/build-push-action` builds locally by default, so it is a publisher only
+when `push` is literally true or an `outputs` entry exports to a registry
+(`type=registry`, or `type=image` with `push=true`); expression-controlled
+`push` or `outputs` is a review finding.
 
 The separate configuration report does not change the six settings-check
 totals, five enablement groups, explicit feature-selector behavior or Bash

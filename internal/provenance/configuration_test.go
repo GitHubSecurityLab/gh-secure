@@ -143,16 +143,6 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 			state: "adopted",
 		},
 		{
-			name: "conditional provenance still signals adoption",
-			source: `jobs:
-  ship:
-    steps:
-      - if: false
-        uses: actions/attest@v4
-`,
-			state: "adopted",
-		},
-		{
 			name: "publisher without provenance",
 			source: `jobs:
   ship:
@@ -241,6 +231,133 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 			text, issue := RenderConfiguration(findings, strings.Repeat("a", 40))
 			if issue != (tt.state != "adopted") || !strings.Contains(text, "no artifact signatures verified") {
 				t.Fatalf("issue %v: %s", issue, text)
+			}
+		})
+	}
+}
+
+func TestConditionalProvenanceIsNotAdoption(t *testing.T) {
+	const publisher = `      - uses: docker/build-push-action@v6
+        with:
+          push: true
+`
+	tests := []struct {
+		name   string
+		source string
+		want   []string
+	}{
+		{
+			name: "literal false step is ignored and scanning continues",
+			source: `jobs:
+  ship:
+    steps:
+` + publisher + `      - if: false
+        uses: actions/attest@v4
+`,
+			want: []string{StateMissing},
+		},
+		{
+			name: "expression false job is ignored",
+			source: `jobs:
+  dead:
+    if: ${{ FALSE }}
+    steps:
+      - uses: actions/attest@v4
+  ship:
+    steps:
+` + publisher,
+			want: []string{StateMissing},
+		},
+		{
+			name: "conditional step needs review",
+			source: `jobs:
+  ship:
+    steps:
+` + publisher + `      - if: github.event_name == 'push'
+        uses: actions/attest@v4
+`,
+			want: []string{StateReview, StateReview},
+		},
+		{
+			name: "conditional job needs review",
+			source: `jobs:
+  ship:
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/attest-build-provenance@v3
+`,
+			want: []string{StateReview},
+		},
+		{
+			name: "later unconditional provenance is still adoption",
+			source: `jobs:
+  a:
+    steps:
+      - if: false
+        uses: actions/attest@v4
+  b:
+    steps:
+      - uses: actions/attest@v4
+`,
+			want: []string{StateAdopted},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			findings, err := CheckConfiguration([]byte(tt.source), ".github/workflows/release.yml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var states []string
+			for _, finding := range findings {
+				states = append(states, finding.State)
+			}
+			if !reflect.DeepEqual(states, tt.want) {
+				t.Fatalf("states %v, want %v: %+v", states, tt.want, findings)
+			}
+		})
+	}
+}
+
+func TestDockerBuildPushPublishesOnlyToRegistries(t *testing.T) {
+	tests := []struct {
+		name string
+		with string
+		want []string
+	}{
+		{name: "push omitted builds locally"},
+		{name: "push false builds locally", with: "push: false"},
+		{name: "local output only", with: "outputs: type=docker,dest=image.tar"},
+		{name: "push true", with: "push: true", want: []string{StateMissing}},
+		{name: "registry output", with: "outputs: type=registry", want: []string{StateMissing}},
+		{
+			name: "image output with push",
+			with: "outputs: |\n            type=local,dest=out\n            type=image,name=ghcr.io/o/r,push=true",
+			want: []string{StateMissing},
+		},
+		{name: "image output without push", with: "outputs: type=image,name=ghcr.io/o/r"},
+		{
+			name: "dynamic push",
+			with: "push: ${{ github.event_name != 'pull_request' }}",
+			want: []string{StateReview},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := "jobs:\n  ship:\n    steps:\n      - uses: docker/build-push-action@v6\n"
+			if tt.with != "" {
+				source += "        with:\n          " + tt.with + "\n"
+			}
+			findings, err := CheckConfiguration([]byte(source), ".github/workflows/release.yml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var states []string
+			for _, finding := range findings {
+				states = append(states, finding.State)
+			}
+			if !reflect.DeepEqual(states, tt.want) {
+				t.Fatalf("states %v, want %v: %+v", states, tt.want, findings)
 			}
 		})
 	}
