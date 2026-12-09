@@ -4,7 +4,8 @@ Status: approved target contract (maintainer decisions, 2026-10-23), with observ
 behavior distinguished from intentional corrections. Baseline:
 [`gh-secure`](../gh-secure) and [user documentation](../README.md)
 at commit `a04d1c144f5d1b63a8aa5cd7946e8ceafa709a2a` (script version `1.0.0`).
-No Go functionality is implemented by this document.
+Decision history, verification evidence and test ownership are recorded in
+the [task records](tasks/README.md).
 
 ## Scope
 
@@ -18,8 +19,7 @@ generation, creating a security policy file, a TUI, or new JSON/config-file APIs
 
 ### Task 008: workflow attestation enablement
 
-On 2026-10-30 the maintainer revised the initial separate-command choice:
-normal `gh secure` (without feature selectors), `gh secure --dry-run`, and
+Normal `gh secure` (without feature selectors), `gh secure --dry-run`, and
 `gh secure status` include a read-only workflow-source configuration check.
 The settings handler and the workflow check share one repository metadata
 lookup. If that lookup fails, only its error is reported and the workflow check
@@ -40,7 +40,7 @@ workflow: official build-provenance actions,
 literal npm provenance publishing, explicit Docker provenance, or explicit PyPI
 attestations. Report "adopted", not "verified"; intentionally do not audit its
 correctness, permissions or coverage of every publisher. This
-maintainer-approved adoption heuristic accepts best-practice misses.
+adoption heuristic accepts best-practice misses.
 SBOM-only configuration does not establish provenance adoption and must not
 stop source retrieval or suppress publisher findings. This includes both
 `actions/attest-sbom` and unified `actions/attest` with `sbom-path`.
@@ -56,13 +56,11 @@ publishers is a scoped observation, not an artifact-free assurance. Missing
 findings, unavailable source, and parse failures cause exit 1 without changing
 the existing settings outcomes; review findings are informational and do not
 change the exit status. Enablement guidance is printed only for missing
-findings. Ordinary execution never invokes AI.
+findings. Ordinary execution never invokes Copilot.
 
-The maintainer clarified that task 008 is exclusively about enabling
-attestations, not verifying them. This supersedes the earlier deeper-inspection
-design. No code may resolve published artifacts, query registries or Actions
+Task 008 is exclusively about enabling attestations, not verifying them. No
+code may resolve published artifacts, query registries or Actions
 run history, retrieve existing attestation bundles, or verify signatures.
-The `--deep-provenance` and `--run-limit` flags are removed.
 Artifact verification belongs to `gh attestation verify`.
 
 The explicit `gh secure provenance` command performs the same source-only
@@ -110,7 +108,7 @@ the new step references the build step's future digest output, not a resolved
 digest of an existing artifact. Unsupported or ambiguous publishers receive
 manual guidance. It never commits,
 pushes, opens a PR, runs a workflow, or attests historical artifacts. The
-`--dry-run` flag performs inspection only and never invokes a model. Missing
+`--dry-run` flag performs inspection only and never invokes Copilot. Missing
 CLI/authentication/quota and invalid suggestions fail explicitly without
 preventing independent inspection.
 
@@ -452,7 +450,7 @@ order for planning, execution, and reporting.
 
 ### 5. Visibility-aware status and enablement (task 009, 2026-11-02)
 
-The maintainer approved these decisions for the Go port:
+These decisions govern the Go port:
 
 - Public-only checks use a distinct `not applicable` state on private/internal
   repositories. That state is shown, excluded from status totals, and does not
@@ -517,31 +515,6 @@ retiring Bash each require separate explicit maintainer approval; this policy is
 not authorization to perform them. Live mutation tests still require a separately
 approved disposable repository.
 
-### Verification evidence
-
-Checked on 2026-10-23 using read-only public upstream GitHub API requests and local
-version commands:
-
-- [`go-gh` v2.17.0 go.mod](https://github.com/cli/go-gh/blob/v2.17.0/go.mod)
-  declares Go 1.26.7.
-- [Cobra v1.10.2 go.mod](https://github.com/spf13/cobra/blob/v1.10.2/go.mod)
-  declares Go 1.15; it does not raise the selected floor.
-- [`repository.Current` and `Parse`](https://github.com/cli/go-gh/blob/v2.17.0/pkg/repository/repository.go)
-  support `GH_REPO`, configured hosts, and git remotes. The library parser accepts
-  more forms than this CLI contract: validate explicit/prompted `owner/repo`
-  before calling it; preserve host-aware library discovery for `GH_REPO`/remotes.
-- [`api.NewRESTClient`, `RequestWithContext`, and `DoWithContext`](https://github.com/cli/go-gh/blob/v2.17.0/pkg/api/rest_client.go)
-  provide host-aware authenticated requests and cancellation. The preferred
-  `prompter`, `term`, and `tableprinter` packages exist; their concrete integration
-  and input-capability behavior still require implementation validation.
-- [`gh-extension-precompile` v2.2.0](https://github.com/cli/gh-extension-precompile/tree/v2.2.0)
-  documents `go_version_file`, `go_build_options` for a nested command, prerelease
-  tags, and platform asset naming. Task 006 still must verify exact artifacts
-  and installation/upgrade behavior.
-- Local `go version`: `go1.27.1 darwin/arm64`; local `gh --version`: `2.101.0`.
-  These checks are not compilation, cross-platform, or minimum-version test
-  evidence. No dependencies were installed and no live security settings changed.
-
 ## Port acceptance gates
 
 - Every alias, flag, mode, selection order, and accepted/rejected combination has
@@ -559,26 +532,3 @@ version commands:
   require explicit approval and cannot be the sole evidence of correctness.
 - Build, tests, vet, platform artifacts, and install/upgrade smoke checks pass
   before the shell is retired. Document intentional behavior changes for users.
-
-### Behavior-to-test checklist and ownership
-
-These are planned tests, not passing test claims. Primary owners must record
-actual evidence in their task completion records; later tasks retain earlier
-coverage.
-
-| Gate / behavior | Downstream owner | Planned verification |
-| --- | --- | --- |
-| Flags, all names/aliases, interspersed flags, default selection, deduplication and canonical order | 002; 005 integration | Table-driven command tests assert exact normalized selection/count/order and invalid-input exit 2 before client/discovery calls |
-| Help/version, strict status combinations, malformed/missing repo values | 002 | Offline command tests for root/status shared flags and enablement flags/selectors on either side of status; no auth/network for valid help/version |
-| Six checks and five groups: enabled, disabled, unknown/error, unsupported | 003 inspection; 004 operations; 005 summaries | Endpoint fixtures and fake feature results assert distinct states, six-check totals, no writes for unknown/unsupported, and exit 1 for both |
-| Repository selection, host routing, metadata, visibility and permissions | 003; 005 preflight | Explicit, GH_REPO, remote and prompted fakes; auth/host failures; no invented branch; status without admin/maintain; enablement warning and permission-denial cases |
-| Visibility, policy, entitlement and not-applicable handling | 009 | Offline fixtures assert default omission vs explicit not-applicable selection; no endpoint request or mutation for not-applicable checks; enforced per-feature policy evidence; ambiguous 403/404 and unknown entitlement remain unknown; dry-run sends no mutations |
-| Exact REST contract and rulesets | 003 reads; 004 writes | HTTP fixtures assert methods, escaped slash-containing branch paths, typed bodies, headers, pagination (active ruleset on a later page), malformed/absent fields, rate limits, permission/availability errors |
-| No unnecessary/duplicate writes or retries | 004; 005 integration | Assert zero writes for enabled settings, one write per missing setting, no retry after failure, existing protection preserved, and no ruleset mutation |
-| Dependabot aggregation | 004; 005 integration | Each one-setting-missing case, both partial-failure orders, both failures, already-enabled and declined settings; exact sub-operation summaries and exit codes; dry-run plans only missing settings |
-| Interactive all/subset modes, --yes, EOF, non-TTY, ruleset safeguard | 005; 003 target input | Injected prompt/stream tests cover yes/no/empty/invalid input, invalid mode re-prompt, unique subset count, initial decline, ordinary EOF abort, ruleset EOF/non-TTY feature-local failure, and no writes before all approvals |
-| Dry-run and status cannot mutate | 003 status; 005 all groups/modes | Transport rejects PUT/PATCH/POST/DELETE; assert zero writes, safeguards still enforced in dry-run, planned rather than newly-enabled results, and correct failure exits |
-| Continuation, cancellation and exact exit mapping | 003 reads; 005 orchestration | Assert independent work continues after feature-local failure; fatal prerequisites/cancellation stop further requests; Ctrl-C maps to 1; summaries retain accepted writes without rollback/retry |
-| Truthful outcomes and follow-up information | 005 | Assert applied/already/planned/declined/partial/failed remain distinct, host-aware links, CodeQL run URL without analysis-completion claim, and advisory lookup failure warns without false missing-policy advice or changing the primary exit |
-| Offline builds/tests/vet and supported versions | 002 baseline; 005 regression; 006 release | Credential-free tests using local HTTP fixtures/fakes; minimum/current toolchain CI, build/test/vet results; no live API requirement in normal tests |
-| Platform artifacts, install/upgrade, versioning and cutover | 006 | Six platform builds and recorded runtime/install/upgrade evidence using isolated gh config and approved candidate; confirm executable/version, document differences and rollback, and obtain explicit publication/shell-retirement approvals |

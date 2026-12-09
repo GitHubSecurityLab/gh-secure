@@ -55,7 +55,8 @@ Completed 2026-10-23.
   using read-only `gh api` calls: go-gh v2.17.0 requires Go 1.26.7; Cobra v1.10.2
   declares Go 1.15. Reviewed go-gh conventions and precompile v2.2.0 documentation.
   `go version` reported go1.27.1 darwin/arm64; `gh --version` reported 2.101.0.
-  Full versioned evidence and remaining implementation checks are in the spec.
+  Full versioned evidence is recorded below; the behavior-to-test checklist is
+  in the [task index](README.md#behavior-to-test-checklist-and-ownership).
 - Validation: documentation-only change; no Go tests/build/vet exist or were run.
   Ran `git diff --check` after editing. No dependency installation, shell change,
   release action, or live repository mutation was performed.
@@ -63,3 +64,28 @@ Completed 2026-10-23.
   remain for task 002, which is now Ready. Exact pins/compilation remain task 002
   work; six-target runtime/install/upgrade evidence and separate publication/
   shell-retirement approvals remain task 006 gates, not approvals to release now.
+
+### Verification evidence
+
+Checked on 2026-10-23 using read-only public upstream GitHub API requests and local
+version commands:
+
+- [`go-gh` v2.17.0 go.mod](https://github.com/cli/go-gh/blob/v2.17.0/go.mod)
+  declares Go 1.26.7.
+- [Cobra v1.10.2 go.mod](https://github.com/spf13/cobra/blob/v1.10.2/go.mod)
+  declares Go 1.15; it does not raise the selected floor.
+- [`repository.Current` and `Parse`](https://github.com/cli/go-gh/blob/v2.17.0/pkg/repository/repository.go)
+  support `GH_REPO`, configured hosts, and git remotes. The library parser accepts
+  more forms than this CLI contract: validate explicit/prompted `owner/repo`
+  before calling it; preserve host-aware library discovery for `GH_REPO`/remotes.
+- [`api.NewRESTClient`, `RequestWithContext`, and `DoWithContext`](https://github.com/cli/go-gh/blob/v2.17.0/pkg/api/rest_client.go)
+  provide host-aware authenticated requests and cancellation. The preferred
+  `prompter`, `term`, and `tableprinter` packages exist; their concrete integration
+  and input-capability behavior still require implementation validation.
+- [`gh-extension-precompile` v2.2.0](https://github.com/cli/gh-extension-precompile/tree/v2.2.0)
+  documents `go_version_file`, `go_build_options` for a nested command, prerelease
+  tags, and platform asset naming. Task 006 still must verify exact artifacts
+  and installation/upgrade behavior.
+- Local `go version`: `go1.27.1 darwin/arm64`; local `gh --version`: `2.101.0`.
+  These checks are not compilation, cross-platform, or minimum-version test
+  evidence. No dependencies were installed and no live security settings changed.

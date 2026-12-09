@@ -41,3 +41,27 @@ discovered work as a separate numbered task when it is outside scope.
 A completion record must identify changes, actual checks/results, any approved
 deviations, and remaining blockers. Do not store credentials or sensitive live
 API responses in prompts, fixtures, or completion records.
+
+## Behavior-to-test checklist and ownership
+
+These are the [specification](../spec.md#port-acceptance-gates) gates mapped to
+planned tests, not passing test claims. Primary owners must record
+actual evidence in their task completion records; later tasks retain earlier
+coverage.
+
+| Gate / behavior | Downstream owner | Planned verification |
+| --- | --- | --- |
+| Flags, all names/aliases, interspersed flags, default selection, deduplication and canonical order | 002; 005 integration | Table-driven command tests assert exact normalized selection/count/order and invalid-input exit 2 before client/discovery calls |
+| Help/version, strict status combinations, malformed/missing repo values | 002 | Offline command tests for root/status shared flags and enablement flags/selectors on either side of status; no auth/network for valid help/version |
+| Six checks and five groups: enabled, disabled, unknown/error, unsupported | 003 inspection; 004 operations; 005 summaries | Endpoint fixtures and fake feature results assert distinct states, six-check totals, no writes for unknown/unsupported, and exit 1 for both |
+| Repository selection, host routing, metadata, visibility and permissions | 003; 005 preflight | Explicit, GH_REPO, remote and prompted fakes; auth/host failures; no invented branch; status without admin/maintain; enablement warning and permission-denial cases |
+| Visibility, policy, entitlement and not-applicable handling | 009 | Offline fixtures assert default omission vs explicit not-applicable selection; no endpoint request or mutation for not-applicable checks; enforced per-feature policy evidence; ambiguous 403/404 and unknown entitlement remain unknown; dry-run sends no mutations |
+| Exact REST contract and rulesets | 003 reads; 004 writes | HTTP fixtures assert methods, escaped slash-containing branch paths, typed bodies, headers, pagination (active ruleset on a later page), malformed/absent fields, rate limits, permission/availability errors |
+| No unnecessary/duplicate writes or retries | 004; 005 integration | Assert zero writes for enabled settings, one write per missing setting, no retry after failure, existing protection preserved, and no ruleset mutation |
+| Dependabot aggregation | 004; 005 integration | Each one-setting-missing case, both partial-failure orders, both failures, already-enabled and declined settings; exact sub-operation summaries and exit codes; dry-run plans only missing settings |
+| Interactive all/subset modes, --yes, EOF, non-TTY, ruleset safeguard | 005; 003 target input | Injected prompt/stream tests cover yes/no/empty/invalid input, invalid mode re-prompt, unique subset count, initial decline, ordinary EOF abort, ruleset EOF/non-TTY feature-local failure, and no writes before all approvals |
+| Dry-run and status cannot mutate | 003 status; 005 all groups/modes | Transport rejects PUT/PATCH/POST/DELETE; assert zero writes, safeguards still enforced in dry-run, planned rather than newly-enabled results, and correct failure exits |
+| Continuation, cancellation and exact exit mapping | 003 reads; 005 orchestration | Assert independent work continues after feature-local failure; fatal prerequisites/cancellation stop further requests; Ctrl-C maps to 1; summaries retain accepted writes without rollback/retry |
+| Truthful outcomes and follow-up information | 005 | Assert applied/already/planned/declined/partial/failed remain distinct, host-aware links, CodeQL run URL without analysis-completion claim, and advisory lookup failure warns without false missing-policy advice or changing the primary exit |
+| Offline builds/tests/vet and supported versions | 002 baseline; 005 regression; 006 release | Credential-free tests using local HTTP fixtures/fakes; minimum/current toolchain CI, build/test/vet results; no live API requirement in normal tests |
+| Platform artifacts, install/upgrade, versioning and cutover | 006 | Six platform builds and recorded runtime/install/upgrade evidence using isolated gh config and approved candidate; confirm executable/version, document differences and rollback, and obtain explicit publication/shell-retirement approvals |
