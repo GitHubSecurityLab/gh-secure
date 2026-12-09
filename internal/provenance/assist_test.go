@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -426,6 +427,11 @@ func TestCopilotCommandIsolatesExecutableUserConfiguration(t *testing.T) {
 	if command.Dir != dir {
 		t.Fatalf("unexpected working directory %q", command.Dir)
 	}
+	for _, arg := range command.Args {
+		if strings.Contains(arg, "fixture prompt") || arg == "--prompt" || arg == "-p" {
+			t.Fatalf("prompt exposed in argv: %q", command.Args)
+		}
+	}
 	denyRules := []string{"--deny-tool", "shell", "read", "write", "memory", "url"}
 	denyIndex := slices.Index(command.Args, "--deny-tool")
 	if denyIndex < 0 || len(command.Args) < denyIndex+len(denyRules) ||
@@ -450,6 +456,37 @@ func TestCopilotCommandIsolatesExecutableUserConfiguration(t *testing.T) {
 		if !found {
 			t.Fatalf("missing isolation flag %s", flag)
 		}
+	}
+}
+
+func TestCopilotModelSendsPromptOnStdin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake Copilot binary is a POSIX shell script")
+	}
+	bin, record := t.TempDir(), t.TempDir()
+	script := `#!/bin/sh
+printf '%s\n' "$@" > "$HOME/args"
+cat > "$HOME/stdin"
+printf '%s\n' '{"type":"assistant.message","data":{"content":"ok"}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "copilot"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", record)
+
+	const prompt = "fixture workflow: secret-looking ${{ github.token }}"
+	response, err := CopilotModel{}.Suggest(t.Context(), prompt)
+	if err != nil || string(response) != "ok" {
+		t.Fatalf("response %q error %v", response, err)
+	}
+	stdin, err := os.ReadFile(filepath.Join(record, "stdin"))
+	if err != nil || string(stdin) != prompt {
+		t.Fatalf("stdin %q error %v", stdin, err)
+	}
+	args, err := os.ReadFile(filepath.Join(record, "args"))
+	if err != nil || strings.Contains(string(args), "fixture workflow") {
+		t.Fatalf("prompt reached argv: %q error %v", args, err)
 	}
 }
 

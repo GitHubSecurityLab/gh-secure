@@ -159,13 +159,16 @@ func copilotCommand(ctx context.Context, binary, prompt, dir string, environment
 	if err := os.WriteFile(filepath.Join(config, "settings.json"), settings, 0o600); err != nil {
 		return nil, fmt.Errorf("disable Copilot hooks: %w", err)
 	}
+	// Copilot CLI reads a piped prompt non-interactively. Keeping workflow
+	// content out of argv hides it from process listings.
 	command := exec.CommandContext(ctx, binary,
-		"--prompt", prompt, "--model", "auto", "--silent", "--output-format", "json",
+		"--model", "auto", "--silent", "--output-format", "json",
 		"--available-tools=",
 		// Copilot permission rules require named kinds, not a bare "*".
 		"--deny-tool", "shell", "read", "write", "memory", "url",
 		"--disable-builtin-mcps",
 		"--no-custom-instructions", "--no-ask-user", "--no-auto-update", "--trust-folder")
+	command.Stdin = strings.NewReader(prompt)
 	command.Dir = dir
 	// Do not load user hooks, MCP servers, plugins or other executable settings.
 	// Authentication may require an explicitly exported token with isolated state.

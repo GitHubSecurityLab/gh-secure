@@ -86,6 +86,8 @@ revision. Copilot runs with no tools outside the checkout and proposes text;
 its isolated `COPILOT_HOME` disables all hooks and IDE auto-connect, and excludes
 user MCP/plugin configuration. Stored login state is not copied; explicit
 `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` may be required.
+The prompt, including workflow content, is piped to the Copilot CLI on standard
+input rather than passed in process arguments.
 The application validates an additive, pinned-action suggestion and prints an
 unapplied patch. The suggestion must be a single YAML document; the added step
 may only be named `Attest build provenance` or be unnamed; and `contents`
