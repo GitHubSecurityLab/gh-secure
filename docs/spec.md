@@ -144,6 +144,10 @@ contract rejects these combinations; see the decisions below.
 - Explicit input must identify exactly `owner/repo`, with nonempty components.
 - The shell uses `gh repo view` for discovery. Go should reuse CLI discovery,
   respecting `GH_REPO`, authenticated host selection, and git remotes.
+- After resolving the target, enablement, status, and `provenance` confirm that
+  GitHub CLI has credentials for the target host before any API request. Without
+  them, report one error naming the host and how to authenticate
+  (`gh auth login --hostname HOST` or a token environment variable).
 - Enablement fetches repository metadata, reports repository visibility, and
   proceeds only when admin or maintain permission is reported. This preflight is
   not a guarantee: each endpoint may require additional permission or entitlement.

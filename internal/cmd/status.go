@@ -24,6 +24,7 @@ func DefaultDependencies(streams ui.Streams) Dependencies {
 	}
 	return Dependencies{
 		Resolve:       resolver.Resolve,
+		Authenticate:  requireAuthentication,
 		Provenance:    NewProvenanceHandler(streams, resolve),
 		WorkflowCheck: NewWorkflowCheckHandler(streams, resolve),
 		Enable: NewEnableHandler(streams, resolve, func(target repository.Target) (EnablementClient, error) {

@@ -79,6 +79,9 @@ func NewProvenanceHandler(
 		if err != nil {
 			return err
 		}
+		if err = requireAuthentication(target.Host); err != nil {
+			return err
+		}
 		client, err := github.NewClient(api.ClientOptions{Host: target.Host})
 		if err != nil {
 			return err
@@ -93,7 +96,7 @@ func NewProvenanceHandler(
 			return fmt.Errorf("workflow attestation configuration: %w", err)
 		}
 		if scan.Absent {
-			_, err := fmt.Fprint(streams.Out, provenance.RenderAbsentWorkflows(scan))
+			_, err = fmt.Fprint(streams.Out, provenance.RenderAbsentWorkflows(scan))
 			return err
 		}
 		findings, err := provenance.CheckWorkflowSources(scan.Sources)

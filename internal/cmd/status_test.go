@@ -213,16 +213,27 @@ func TestDefaultDependenciesAreLazy(t *testing.T) {
 			t.Fatalf("help/version needs runtime prerequisites: code=%d err=%q", code, errOut.String())
 		}
 	}
-	var out, errOut bytes.Buffer
-	streams := ui.Streams{In: unexpectedInput{}, Out: &out, ErrOut: &errOut}
-	if code := Execute(context.Background(), []string{"status"}, "dev", streams, DefaultDependencies(streams)); code != 1 ||
-		!strings.Contains(errOut.String(), "authentication") || out.Len() != 0 {
-		t.Fatalf("expected authentication failure: code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	for _, args := range [][]string{{"status"}, {"provenance"}} {
+		var out, errOut bytes.Buffer
+		streams := ui.Streams{In: unexpectedInput{}, Out: &out, ErrOut: &errOut}
+		if code := Execute(context.Background(), args, "dev", streams, DefaultDependencies(streams)); code != 1 ||
+			!isAuthenticationGuidance(errOut.String()) || out.Len() != 0 {
+			t.Fatalf("args=%v expected one authentication error: code=%d stdout=%q stderr=%q", args, code, out.String(), errOut.String())
+		}
 	}
 }
 
-// TestDefaultDependenciesWireEnablementLazily checks production enablement fails at
-// authentication, after validation and before any request, without credentials.
+// isAuthenticationGuidance reports whether stderr holds exactly one error that
+// names the host and how to authenticate.
+func isAuthenticationGuidance(stderr string) bool {
+	return strings.Count(stderr, "\n") == 1 &&
+		strings.HasPrefix(stderr, "Error: not authenticated to github.com") &&
+		strings.Contains(stderr, "gh auth login --hostname github.com")
+}
+
+// TestDefaultDependenciesWireEnablementLazily checks production enablement fails
+// once at the up-front authentication check, after validation and before any
+// request, without credentials.
 func TestDefaultDependenciesWireEnablementLazily(t *testing.T) {
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	t.Setenv("GH_HOST", "github.com")
@@ -233,9 +244,8 @@ func TestDefaultDependenciesWireEnablementLazily(t *testing.T) {
 	for _, args := range [][]string{nil, {"bp", "--yes"}, {"cs", "--dry-run"}} {
 		var out, errOut bytes.Buffer
 		streams := ui.Streams{In: unexpectedInput{}, Out: &out, ErrOut: &errOut}
-		// Only the prefix is ours; the remainder is go-gh's authentication diagnostic.
 		code := Execute(t.Context(), args, "dev", streams, DefaultDependencies(streams))
-		if code != 1 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "Error: initialize authenticated GitHub client: ") {
+		if code != 1 || out.Len() != 0 || !isAuthenticationGuidance(errOut.String()) {
 			t.Fatalf("args=%v code=%d stdout=%q stderr=%q", args, code, out.String(), errOut.String())
 		}
 	}

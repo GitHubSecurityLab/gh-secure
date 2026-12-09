@@ -47,6 +47,9 @@ type Dependencies struct {
 	Status func(context.Context, StatusOptions) error
 	// Provenance handles workflow adoption checks and local enablement assistance.
 	Provenance func(context.Context, ProvenanceOptions) error
+	// Authenticate confirms GitHub CLI credentials for the resolved host before
+	// enablement or status makes any request. Nil skips the check.
+	Authenticate func(host string) error
 }
 
 type invocationError struct {
@@ -98,7 +101,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 			if deps.Enable == nil {
 				return errors.New("enablement execution handler is unavailable; no repository was inspected or changed")
 			}
-			ctx, err := commandTarget(command.Context(), repo, deps.Resolve)
+			ctx, err := commandTarget(command.Context(), repo, deps)
 			if err != nil {
 				return err
 			}
@@ -150,7 +153,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 			if deps.Status == nil {
 				return errors.New("status execution handler is unavailable; no repository was inspected or changed")
 			}
-			ctx, err := commandTarget(command.Context(), repo, deps.Resolve)
+			ctx, err := commandTarget(command.Context(), repo, deps)
 			if err != nil {
 				return err
 			}
@@ -170,17 +173,22 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 
 type targetContextKey struct{}
 
-// commandTarget pins one target and one repository metadata lookup for the
-// settings handler and the workflow check. The workflow check is skipped when
-// that lookup fails, so an access error is reported once.
-func commandTarget(ctx context.Context, repo string, resolve func(context.Context, string) (repository.Target, error)) (context.Context, error) {
+// commandTarget pins one authenticated target and one repository metadata
+// lookup for the settings handler and the workflow check. The workflow check is
+// skipped when that lookup fails, so an access error is reported once.
+func commandTarget(ctx context.Context, repo string, deps Dependencies) (context.Context, error) {
 	ctx = withSharedMetadata(ctx)
-	if resolve == nil {
+	if deps.Resolve == nil {
 		return ctx, nil
 	}
-	target, err := resolve(ctx, repo)
+	target, err := deps.Resolve(ctx, repo)
 	if err != nil {
 		return ctx, err
+	}
+	if deps.Authenticate != nil {
+		if err := deps.Authenticate(target.Host); err != nil {
+			return ctx, err
+		}
 	}
 	return context.WithValue(ctx, targetContextKey{}, target), nil
 }
