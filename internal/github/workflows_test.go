@@ -42,9 +42,9 @@ func TestWorkflowSourcesAreImmutableAndNeverQueryRuns(t *testing.T) {
 		Client: client,
 		Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"},
 	}
-	got, sources, err := reader.WorkflowSources(context.Background(), "main")
-	if err != nil || got != sha || len(sources) != 1 || calls != 3 {
-		t.Fatalf("%s %+v %v (%d requests)", got, sources, err, calls)
+	scan, err := reader.WorkflowSources(context.Background(), "main")
+	if err != nil || scan.SHA != sha || len(scan.Sources) != 1 || calls != 3 {
+		t.Fatalf("%+v %v (%d requests)", scan, err, calls)
 	}
 }
 
@@ -60,7 +60,7 @@ func TestWorkflowDirectoryUnavailableIsNotClean(t *testing.T) {
 		Client: client,
 		Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"},
 	}
-	if _, _, err := reader.WorkflowSources(context.Background(), "main"); err == nil {
+	if _, err := reader.WorkflowSources(context.Background(), "main"); err == nil {
 		t.Fatal("unavailable workflows reported clean")
 	}
 }
@@ -91,9 +91,9 @@ func TestWorkflowSourceDiscoveryStopsAtAdoption(t *testing.T) {
 		Client: client,
 		Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"},
 	}
-	_, sources, err := reader.WorkflowSources(context.Background(), "main")
-	if err != nil || len(sources) != 1 {
-		t.Fatalf("%+v %v", sources, err)
+	scan, err := reader.WorkflowSources(context.Background(), "main")
+	if err != nil || len(scan.Sources) != 1 {
+		t.Fatalf("%+v %v", scan, err)
 	}
 }
 
@@ -134,10 +134,11 @@ func TestWorkflowSourceDiscoveryContinuesPastSBOM(t *testing.T) {
 		Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"},
 	}
 
-	_, sources, err := reader.WorkflowSources(t.Context(), "main")
+	scan, err := reader.WorkflowSources(t.Context(), "main")
 	if err != nil {
 		t.Fatal(err)
 	}
+	sources := scan.Sources
 	if string(sources[".github/workflows/sbom.yml"]) != sbomSource ||
 		string(sources[".github/workflows/provenance.yml"]) != provenanceSource ||
 		len(sources) != 2 {
@@ -309,70 +310,157 @@ func TestWorkflowDiscoveryBoundsAreNotReportedClean(t *testing.T) {
 		name           string
 		sha            string
 		entryCount     int
-		entryType      string
 		missingListing bool
 	}{
-		{
-			name:           "missing listing",
-			sha:            strings.Repeat("a", 40),
-			missingListing: true,
-		},
-		{
-			name:       "truncated listing",
-			sha:        strings.Repeat("a", 40),
-			entryCount: 1000,
-			entryType:  "file",
-		},
-		{
-			name:       "workflow limit",
-			sha:        strings.Repeat("a", 40),
-			entryCount: 101,
-			entryType:  "file",
-		},
-		{
-			name:       "non-file",
-			sha:        strings.Repeat("a", 40),
-			entryCount: 1,
-			entryType:  "symlink",
-		},
-		{
-			name: "invalid commit",
-			sha:  strings.Repeat("z", 40),
-		},
+		{name: "missing listing", sha: strings.Repeat("a", 40), missingListing: true},
+		{name: "truncated listing", sha: strings.Repeat("a", 40), entryCount: 1000},
+		{name: "invalid commit", sha: strings.Repeat("z", 40)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client := fixtureClient(t, "github.com", func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case strings.Contains(r.URL.Path, "/commits/"):
-					encodeProvenanceFixture(t, w, map[string]string{"sha": tt.sha})
-				case r.URL.Path == "/repos/o/r/contents/.github/workflows":
-					if tt.missingListing {
-						writeProvenanceFixture(t, w, "null")
-						return
-					}
-					var entries []map[string]string
-					for i := range tt.entryCount {
-						entries = append(entries, map[string]string{
-							"path": fmt.Sprintf(".github/workflows/%d.yml", i),
-							"type": tt.entryType,
-						})
-					}
-					encodeProvenanceFixture(t, w, entries)
-				case strings.HasPrefix(r.URL.Path, "/repos/o/r/contents/.github/workflows/"):
-					encodeWorkflowSource(t, w, "hello\n")
-				default:
-					t.Fatalf("unexpected request %s", r.URL)
+			reader := workflowListingReader(t, tt.sha, func() any {
+				if tt.missingListing {
+					return nil
 				}
-			})
-			reader := WorkflowReader{
-				Client: client,
-				Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"},
-			}
-			if _, _, err := reader.WorkflowSources(t.Context(), "main"); err == nil {
+				var entries []map[string]string
+				for i := range tt.entryCount {
+					entries = append(entries, map[string]string{
+						"path": fmt.Sprintf(".github/workflows/%d.yml", i),
+						"type": "file",
+					})
+				}
+				return entries
+			}())
+			if _, err := reader.WorkflowSources(t.Context(), "main"); err == nil {
 				t.Fatal("incomplete workflow discovery reported clean")
 			}
 		})
+	}
+}
+
+func TestWorkflowDiscoveryListsEntriesNotInspected(t *testing.T) {
+	entries := []map[string]string{
+		{"path": ".github/workflows/linked.yml", "type": "symlink"},
+		{"path": ".github/workflows/README.md", "type": "file"},
+		{"path": ".github/workflows/archive", "type": "dir"},
+		{"path": "../escape.yml", "type": "file"},
+		{"path": ".github/workflows/huge.yml", "type": "file"},
+		{"path": ".github/workflows/ok.yml", "type": "file"},
+	}
+	for i := range 100 {
+		entries = append(entries, map[string]string{"path": fmt.Sprintf(".github/workflows/n%03d.yml", i), "type": "file"})
+	}
+	scan, err := workflowListingReader(t, strings.Repeat("a", 40), entries).WorkflowSources(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string)
+	for _, skipped := range scan.Skipped {
+		got[skipped.Entry] = skipped.Reason
+	}
+	want := map[string]string{
+		".github/workflows/linked.yml": "symlink",
+		"listing entry 4":              "no valid workflow path",
+		".github/workflows/huge.yml":   "exceeds 1 MiB",
+		".github/workflows/n099.yml":   "limit (100)",
+	}
+	for entry, reason := range want {
+		if !strings.Contains(got[entry], reason) {
+			t.Errorf("entry %s: reason %q, want %q", entry, got[entry], reason)
+		}
+	}
+	if len(scan.Skipped) != len(want) || len(scan.Sources) != 100 {
+		t.Fatalf("skipped %+v with %d sources", scan.Skipped, len(scan.Sources))
+	}
+}
+
+// workflowListingReader serves one pinned workflow listing whose files are
+// inspectable unless named huge.yml.
+func workflowListingReader(t *testing.T, sha string, entries any) WorkflowReader {
+	t.Helper()
+	client := fixtureClient(t, "github.com", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/commits/"):
+			encodeProvenanceFixture(t, w, map[string]string{"sha": sha})
+		case r.URL.Path == "/repos/o/r/contents/.github/workflows":
+			encodeProvenanceFixture(t, w, entries)
+		case r.URL.Path == "/repos/o/r/contents/.github/workflows/huge.yml":
+			encodeProvenanceFixture(t, w, map[string]any{"type": "file", "encoding": "base64", "size": 2 << 20})
+		case strings.HasPrefix(r.URL.Path, "/repos/o/r/contents/.github/workflows/"):
+			encodeWorkflowSource(t, w, "hello\n")
+		default:
+			t.Fatalf("unexpected request %s", r.URL)
+		}
+	})
+	return WorkflowReader{Client: client, Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"}}
+}
+
+func TestWorkflowAbsenceRequiresConfirmation(t *testing.T) {
+	sha, root, dotGitHub := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	tests := []struct {
+		name       string
+		empty      bool
+		rootTree   string
+		githubTree string
+		wantAbsent bool
+	}{
+		{name: "repository without commits", empty: true, wantAbsent: true},
+		{name: "no .github directory", rootTree: `[{"path":"README.md","type":"blob"}]`, wantAbsent: true},
+		{
+			name:       "no workflows directory",
+			rootTree:   `[{"path":".github","type":"tree","sha":"` + dotGitHub + `"}]`,
+			githubTree: `[{"path":"dependabot.yml","type":"blob"}]`,
+			wantAbsent: true,
+		},
+		{
+			name:       "tree shows workflows despite 404",
+			rootTree:   `[{"path":".github","type":"tree","sha":"` + dotGitHub + `"}]`,
+			githubTree: `[{"path":"workflows","type":"tree"}]`,
+		},
+		{name: "tree unavailable"},
+		{name: "truncated tree", rootTree: "truncated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := fixtureClient(t, "github.com", func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/o/r/commits/main":
+					if tt.empty {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusConflict)
+						writeProvenanceFixture(t, w, `{"message":"Git Repository is empty."}`)
+						return
+					}
+					writeProvenanceFixture(t, w, `{"sha":"`+sha+`","commit":{"tree":{"sha":"`+root+`"}}}`)
+				case "/repos/o/r/git/trees/" + root:
+					writeTreeFixture(t, w, tt.rootTree)
+				case "/repos/o/r/git/trees/" + dotGitHub:
+					writeTreeFixture(t, w, tt.githubTree)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			reader := WorkflowReader{Client: client, Target: repository.Target{Host: "github.com", Owner: "o", Name: "r"}}
+			scan, err := reader.WorkflowSources(t.Context(), "main")
+			if tt.wantAbsent != (err == nil && scan.Absent) {
+				t.Fatalf("absent %v error %v", scan.Absent, err)
+			}
+			if !tt.wantAbsent && err == nil {
+				t.Fatal("inconclusive 404 reported without error")
+			}
+		})
+	}
+}
+
+func writeTreeFixture(t *testing.T, w http.ResponseWriter, tree string) {
+	t.Helper()
+	switch tree {
+	case "":
+		w.WriteHeader(http.StatusNotFound)
+	case "truncated":
+		writeProvenanceFixture(t, w, `{"tree":[],"truncated":true}`)
+	default:
+		writeProvenanceFixture(t, w, `{"tree":`+tree+`,"truncated":false}`)
 	}
 }

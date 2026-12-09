@@ -88,15 +88,19 @@ func NewProvenanceHandler(
 			return err
 		}
 		reader := github.WorkflowReader{Client: client, Target: target}
-		sha, sources, err := reader.WorkflowSources(ctx, meta.DefaultBranch)
+		scan, err := reader.WorkflowSources(ctx, meta.DefaultBranch)
 		if err != nil {
 			return fmt.Errorf("workflow attestation configuration: %w", err)
 		}
-		findings, err := provenance.CheckWorkflowSources(sources)
+		if scan.Absent {
+			_, err := fmt.Fprint(streams.Out, provenance.RenderAbsentWorkflows(scan))
+			return err
+		}
+		findings, err := provenance.CheckWorkflowSources(scan.Sources)
 		if err != nil {
 			return err
 		}
-		return handleWorkflowSources(ctx, streams, options, target.Owner+"/"+target.Name, sha, sources, findings)
+		return handleWorkflowSources(ctx, streams, options, target.Owner+"/"+target.Name, scan, findings)
 	}
 }
 
@@ -104,22 +108,35 @@ func NewProvenanceHandler(
 // Review findings alone are informational and do not fail the check.
 var errMissingProvenance = errors.New("workflow attestation configuration is missing for recognized publishers")
 
-func handleWorkflowSources(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo, sha string, sources map[string][]byte, findings []provenance.ConfigurationFinding) error {
-	text, missing := provenance.RenderConfiguration(findings, sha)
+// errIncompleteCoverage reports workflow entries that were not inspected.
+var errIncompleteCoverage = errors.New("some workflow entries were not inspected; publication coverage is incomplete")
+
+func handleWorkflowSources(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo string, scan provenance.WorkflowScan, findings []provenance.ConfigurationFinding) error {
+	text, missing := provenance.RenderConfiguration(findings, scan.SHA)
 	if _, err := fmt.Fprint(streams.Out, text); err != nil {
 		return err
 	}
-	if len(findings) == 0 || provenance.Adopted(findings) {
+	if provenance.Adopted(findings) {
 		// Adoption anywhere means no enablement work, including no model invocation.
 		return nil
 	}
+	if _, err := fmt.Fprint(streams.Out, provenance.RenderSkipped(scan.Skipped)); err != nil {
+		return err
+	}
+	var coverage error
+	if len(scan.Skipped) > 0 {
+		coverage = errIncompleteCoverage
+	}
+	if len(findings) == 0 {
+		return coverage
+	}
 	if options.Assist && !options.DryRun {
-		return suggestWorkflowPatch(ctx, streams, options, repo, sha, sources)
+		return suggestWorkflowPatch(ctx, streams, options, repo, scan.SHA, scan.Sources)
 	}
 	if missing {
-		return errMissingProvenance
+		return errors.Join(errMissingProvenance, coverage)
 	}
-	return nil
+	return coverage
 }
 
 func suggestWorkflowPatch(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo, sha string, sources map[string][]byte) error {

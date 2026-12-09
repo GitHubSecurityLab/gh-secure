@@ -233,7 +233,7 @@ func TestAdoptedConfigurationSkipsAssistance(t *testing.T) {
 	// Reaching the assistance path would fail this test before any model call.
 	var output bytes.Buffer
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Assist: true},
-		"o/r", strings.Repeat("a", 40), nil,
+		"o/r", provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: "adopted"}})
 	if err != nil || !strings.Contains(output.String(), "adopted") {
 		t.Fatalf("output %s error %v", output.String(), err)
@@ -243,15 +243,27 @@ func TestAdoptedConfigurationSkipsAssistance(t *testing.T) {
 func TestReviewFindingsAreInformational(t *testing.T) {
 	var output bytes.Buffer
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
-		"o/r", strings.Repeat("a", 40), nil,
+		"o/r", provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: provenance.StateReview}})
 	if err != nil || strings.Contains(output.String(), "Guidance:") || !strings.Contains(output.String(), "informational") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 	err = handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
-		"o/r", strings.Repeat("a", 40), nil,
+		"o/r", provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: provenance.StateReview}, {State: provenance.StateMissing}})
 	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "GitHub Copilot via the Copilot CLI") {
+		t.Fatalf("output %s error %v", output.String(), err)
+	}
+}
+
+func TestSkippedWorkflowEntriesAreNotClean(t *testing.T) {
+	var output bytes.Buffer
+	scan := provenance.WorkflowScan{
+		SHA:     strings.Repeat("a", 40),
+		Skipped: []provenance.SkippedWorkflow{{Entry: ".github/workflows/linked.yml", Reason: "entry type \"symlink\" is not inspected"}},
+	}
+	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{}, "o/r", scan, nil)
+	if !errors.Is(err, errIncompleteCoverage) || !strings.Contains(output.String(), ".github/workflows/linked.yml: entry type") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
@@ -259,7 +271,7 @@ func TestReviewFindingsAreInformational(t *testing.T) {
 func TestDryRunDoesNotInvokeAssistance(t *testing.T) {
 	var output bytes.Buffer
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Assist: true, DryRun: true},
-		"o/r", strings.Repeat("a", 40), nil,
+		"o/r", provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: "missing"}})
 	if err == nil || !strings.Contains(err.Error(), "configuration") || !strings.Contains(output.String(), "Guidance:") {
 		t.Fatalf("output %s error %v", output.String(), err)

@@ -24,6 +24,14 @@ normal `gh secure` (without feature selectors), `gh secure --dry-run`, and
 Resolve the default branch to one commit and read at most 100 workflows at that
 SHA, without enumerating runs, releases, or registry contents. Other branches
 and historical releases are explicitly outside this static check's coverage.
+A repository whose default branch has no commits (GitHub's documented 409
+"Git Repository is empty") reports no workflows. A 404 for
+`.github/workflows` reports no workflows only when the pinned commit tree
+confirms the directory is absent; otherwise it remains an error. Listed workflow
+entries that cannot be inspected (non-file entries, invalid paths, unsupported or
+oversized content, or entries beyond the 100-workflow limit) are listed with
+their reason, and the check exits nonzero for incomplete coverage unless
+adoption is found. Files that GitHub would not run as workflows are ignored.
 Stop early when recognizable provenance configuration exists in any inspected
 workflow: official build-provenance actions,
 literal npm provenance publishing, explicit Docker provenance, or explicit PyPI
