@@ -207,12 +207,17 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 // Assist validates local context and returns a patch, never applies it.
-func Assist(ctx context.Context, checkout, repo string, a WorkflowTarget, model Model) (string, error) {
+// directory may be anywhere inside the checkout; its worktree root is used.
+func Assist(ctx context.Context, directory, repo string, a WorkflowTarget, model Model) (string, error) {
 	if !WorkflowPath(a.Workflow) || a.Job == "" || !exactSHA.MatchString(a.SHA) {
 		return "", errors.New("no compatible producing workflow identity; use manual attestation guidance")
 	}
 	if a.Name == "" {
 		return "", errors.New("automatic suggestions require an identifiable OCI subject name; use manual guidance")
+	}
+	checkout, err := gitOutput(ctx, directory, "rev-parse", "--show-toplevel")
+	if err != nil || checkout == "" {
+		return "", errors.New("run assist inside a Git checkout of the inspected repository")
 	}
 	head, err := gitOutput(ctx, checkout, "rev-parse", "HEAD")
 	if err != nil || head != a.SHA {

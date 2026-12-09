@@ -82,7 +82,8 @@ Invalid invocations exit 2.
 consents to sending the full selected workflow file to GitHub Copilot via the
 Copilot CLI, using the user's Copilot allowance. Existing adoption anywhere skips assistance entirely.
 Otherwise it requires a clean matching checkout at the inspected default-branch
-revision. Copilot runs with no tools outside the checkout and proposes text;
+revision; it may run from the checkout root or any subdirectory, and locates the
+workflow from the Git worktree root. Copilot runs with no tools outside the checkout and proposes text;
 its isolated `COPILOT_HOME` disables all hooks and IDE auto-connect, and excludes
 user MCP/plugin configuration. Stored login state is not copied; explicit
 `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` may be required.

@@ -311,6 +311,17 @@ func TestAssistancePrintsUnappliedPatchAndPreservesCheckout(t *testing.T) {
 	}
 }
 
+func TestAssistanceRunsFromCheckoutSubdirectory(t *testing.T) {
+	dir, candidate := fixtureCheckout(t)
+	model := modelFunc(func(context.Context, string) ([]byte, error) {
+		return json.Marshal(Suggestion{Workflow: candidate.Workflow, Content: proposedImageWorkflow()})
+	})
+	patch, err := Assist(t.Context(), filepath.Join(dir, ".github", "workflows"), "o/r", candidate, model)
+	if err != nil || !strings.Contains(patch, "+++ b/"+candidate.Workflow) {
+		t.Fatalf("%s %v", patch, err)
+	}
+}
+
 func TestAssistanceDirtyOrMismatchedCheckoutNeverCallsModel(t *testing.T) {
 	for _, mode := range []string{"dirty", "revision", "repository", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
