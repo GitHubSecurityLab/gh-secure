@@ -196,6 +196,46 @@ func TestDetachedConfigurationIsKnownUnmanaged(t *testing.T) {
 	}
 }
 
+func TestNoContentConfigurationIsKnownUnmanaged(t *testing.T) {
+	client := fixtureClient(t, "github.com", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo":
+			fmt.Fprint(w, `{"default_branch":"main","private":true,"visibility":"private"}`)
+		case "/repos/owner/repo/code-security-configuration":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})
+	repo, err := client.Repository(t.Context(), fixtureRepo().Target)
+	if err != nil || repo.SecurityConfigurationError != "" || repo.SecurityConfiguration == nil {
+		t.Fatalf("repository=%+v error=%v", repo, err)
+	}
+	if control, blocked := security.ConfigurationControl(repo, security.PushProtection); blocked {
+		t.Fatalf("204 without an associated configuration blocked writes: %+v", control)
+	}
+}
+
+func TestUnexpectedConfigurationStatusRemainsUnknown(t *testing.T) {
+	client := fixtureClient(t, "github.com", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo":
+			fmt.Fprint(w, `{"default_branch":"main","private":true,"visibility":"private"}`)
+		case "/repos/owner/repo/code-security-configuration":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})
+	repo, err := client.Repository(t.Context(), fixtureRepo().Target)
+	if err != nil || !strings.Contains(repo.SecurityConfigurationError, "unexpected HTTP 202") {
+		t.Fatalf("repository=%+v error=%v", repo, err)
+	}
+	if control, blocked := security.ConfigurationControl(repo, security.PushProtection); !blocked || control.State != security.Unknown {
+		t.Fatalf("unexpected status did not block writes: %+v", control)
+	}
+}
+
 func TestEnforcedConfigurationDoesNotReplaceObservedState(t *testing.T) {
 	client := fixtureClient(t, "github.com", func(http.ResponseWriter, *http.Request) {
 		t.Error("push protection is inspected from repository metadata")

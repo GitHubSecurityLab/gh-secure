@@ -50,6 +50,14 @@ const (
 	VisibilityInternal Visibility = "internal"
 )
 
+const (
+	// ConfigurationDetached is GitHub's explicit detached configuration status.
+	ConfigurationDetached = "detached"
+	// ConfigurationNone records GitHub's documented 204 response: no
+	// configuration is associated with the repository.
+	ConfigurationNone = "none"
+)
+
 // SecurityConfiguration records positively retrieved repository policy.
 type SecurityConfiguration struct {
 	Status                        string

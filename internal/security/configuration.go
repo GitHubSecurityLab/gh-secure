@@ -20,7 +20,7 @@ func ConfigurationControl(repo repository.Repository, check CheckID) (Inspection
 		return unknownConfiguration("no configuration result was received"), true
 	}
 	switch {
-	case configuration.Status == "detached":
+	case configuration.Status == repository.ConfigurationDetached || configuration.Status == repository.ConfigurationNone:
 		return Inspection{}, false
 	case configuration.Status == "attached" && configuration.Enforcement == "unenforced":
 		return Inspection{}, false

@@ -70,37 +70,44 @@ func (c *Client) get(ctx context.Context, path string, destination any, status i
 }
 
 func (c *Client) request(ctx context.Context, method, path string, payload, destination any, statuses ...int) (http.Header, error) {
+	_, header, err := c.send(ctx, method, path, payload, destination, statuses...)
+	return header, err
+}
+
+// send performs one request and reports the accepted status. A 204 response
+// has no body, so destination is left unchanged.
+func (c *Client) send(ctx context.Context, method, path string, payload, destination any, statuses ...int) (int, http.Header, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
 		if err != nil {
-			return nil, fmt.Errorf("%s %s: encode request body: %w", method, path, err)
+			return 0, nil, fmt.Errorf("%s %s: encode request body: %w", method, path, err)
 		}
 		body = bytes.NewReader(encoded)
 	}
 	response, err := c.rest.RequestWithContext(ctx, method, path, body)
 	if err != nil {
-		return nil, &requestError{method: method, path: path, cause: err}
+		return 0, nil, &requestError{method: method, path: path, cause: err}
 	}
 	defer response.Body.Close()
 	if !slices.Contains(statuses, response.StatusCode) {
-		return nil, fmt.Errorf("%s %s: unexpected HTTP %d (expected %v)", method, path, response.StatusCode, statuses)
+		return 0, nil, fmt.Errorf("%s %s: unexpected HTTP %d (expected %v)", method, path, response.StatusCode, statuses)
 	}
-	if destination == nil {
-		return response.Header, nil
+	if destination == nil || response.StatusCode == http.StatusNoContent {
+		return response.StatusCode, response.Header, nil
 	}
 	problem := singleValueProblem(json.NewDecoder(response.Body), destination)
 	// Cancellation takes precedence because an interrupted body can look malformed.
 	if err := ctx.Err(); err != nil {
-		return nil, &requestError{method: method, path: path, cause: err}
+		return 0, nil, &requestError{method: method, path: path, cause: err}
 	}
 	if problem != "" {
-		return nil, fmt.Errorf("%s %s: %s", method, path, problem)
+		return 0, nil, fmt.Errorf("%s %s: %s", method, path, problem)
 	}
-	return response.Header, nil
+	return response.StatusCode, response.Header, nil
 }
 
 // singleValueProblem decodes exactly one JSON value and describes any violation.
@@ -310,11 +317,16 @@ func uniqueConfigurationFields(data []byte, inspectConfiguration bool) error {
 func (c *Client) securityConfiguration(ctx context.Context, base string) (*repository.SecurityConfiguration, string) {
 	var response securityConfigurationResponse
 	path := base + "/code-security-configuration"
-	if _, err := c.get(ctx, path, &response, http.StatusOK); err != nil {
+	status, _, err := c.send(ctx, http.MethodGet, path, nil, &response, http.StatusOK, http.StatusNoContent)
+	if err != nil {
 		return nil, err.Error()
 	}
+	// 204 documents that no configuration is associated, e.g. user-owned repositories.
+	if status == http.StatusNoContent {
+		return &repository.SecurityConfiguration{Status: repository.ConfigurationNone}, ""
+	}
 	if response.Configuration == nil {
-		if response.Status == "detached" {
+		if response.Status == repository.ConfigurationDetached {
 			return &repository.SecurityConfiguration{Status: response.Status}, ""
 		}
 		return nil, fmt.Sprintf("GET %s: attached configuration response is missing configuration", path)
