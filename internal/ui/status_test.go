@@ -154,22 +154,23 @@ func TestRenderTerminalStatusColorsAndAlignsStates(t *testing.T) {
 	if err := streams.RenderStatus(report); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"} {
+	styledStates := []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"}
+	for _, text := range styledStates {
 		if !strings.Contains(out.String(), text) {
 			t.Errorf("colored status missing %q in:\n%q", text, out.String())
 		}
 	}
-	plain := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "").Replace(out.String())
+	stripColor := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "")
 	var stateColumns []int
-	for _, line := range strings.Split(plain, "\n") {
-		for _, state := range []string{"enabled", "unknown", "disabled"} {
-			if strings.HasSuffix(line, state) {
-				stateColumns = append(stateColumns, len([]rune(strings.TrimSuffix(line, state))))
+	for _, line := range strings.Split(out.String(), "\n") {
+		for _, state := range styledStates {
+			if prefix, ok := strings.CutSuffix(line, state); ok {
+				stateColumns = append(stateColumns, len([]rune(stripColor.Replace(prefix))))
 			}
 		}
 	}
 	if len(stateColumns) != 3 || stateColumns[0] != stateColumns[1] || stateColumns[0] != stateColumns[2] {
-		t.Errorf("status values are not aligned in colored output: columns=%v\n%s", stateColumns, plain)
+		t.Errorf("status values are not aligned in colored output: columns=%v\n%s", stateColumns, stripColor.Replace(out.String()))
 	}
 }
 
