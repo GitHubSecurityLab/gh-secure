@@ -87,7 +87,11 @@ its isolated `COPILOT_HOME` disables all hooks and IDE auto-connect, and exclude
 user MCP/plugin configuration. Stored login state is not copied; explicit
 `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` may be required.
 The application validates an additive, pinned-action suggestion and prints an
-unapplied patch. Initial automatic suggestions cover explicit OCI publishers;
+unapplied patch. The suggestion must be a single YAML document; the added step
+may only be named `Attest build provenance` or be unnamed; and `contents`
+permission must be read-only unless an existing effective `contents` value is
+kept unchanged. Publishers or jobs with an `if:` condition are declined with
+manual guidance. Initial automatic suggestions cover explicit OCI publishers;
 the new step references the build step's future digest output, not a resolved
 digest of an existing artifact. Unsupported or ambiguous publishers receive
 manual guidance. It never commits,

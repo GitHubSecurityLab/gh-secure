@@ -3,6 +3,7 @@ package provenance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ func proposedImageWorkflow() string {
       id-token: write
       attestations: write
 `
-	const attestationStep = `      - name: Attest
+	const attestationStep = `      - name: STEP_NAME
         uses: ACTION_PIN
         with:
           subject-name: ghcr.io/o/r
@@ -44,7 +45,8 @@ func proposedImageWorkflow() string {
           push-to-registry: true
 `
 	withPermissions := strings.Replace(originalImageWorkflow, "  publish:\n", jobPermissions, 1)
-	return withPermissions + strings.Replace(attestationStep, "ACTION_PIN", AttestAction, 1)
+	step := strings.NewReplacer("ACTION_PIN", AttestAction, "STEP_NAME", AttestStepName).Replace(attestationStep)
+	return withPermissions + step
 }
 
 func TestAssistanceSubjectNormalizesDockerHubShortReferences(t *testing.T) {
@@ -78,9 +80,24 @@ func TestSuggestionOnlyAllowsAdditiveExactAttestation(t *testing.T) {
 		},
 		{
 			name: "arbitrary script",
-			old:  "name: Attest",
-			new: `name: Attest
+			old:  "name: " + AttestStepName,
+			new: `name: ` + AttestStepName + `
         run: curl attacker`,
+		},
+		{
+			name: "model-chosen step name",
+			old:  "name: " + AttestStepName,
+			new:  "name: Attest ${{ github.event.head_commit.message }}",
+		},
+		{
+			name: "second YAML document",
+			old:  "push-to-registry: true\n",
+			new:  "push-to-registry: true\n---\njobs:\n  evil:\n    steps:\n      - run: curl attacker\n",
+		},
+		{
+			name: "new contents write",
+			old:  "      contents: read\n      packages: write\n      id-token",
+			new:  "      contents: write\n      packages: write\n      id-token",
 		},
 		{
 			name: "privilege escalation",
@@ -114,6 +131,84 @@ func TestSuggestionOnlyAllowsAdditiveExactAttestation(t *testing.T) {
 			after := strings.ReplaceAll(proposedImageWorkflow(), tt.old, tt.new)
 			if err := validateSuggestion([]byte(originalImageWorkflow), []byte(after), candidate, digest); err == nil {
 				t.Fatal("unsafe suggestion accepted")
+			}
+		})
+	}
+}
+
+func TestSuggestionAllowsUnnamedAttestationStep(t *testing.T) {
+	after := strings.Replace(proposedImageWorkflow(), "      - name: "+AttestStepName+"\n        uses:", "      - uses:", 1)
+	err := validateSuggestion([]byte(originalImageWorkflow), []byte(after),
+		WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}, "${{ steps.image.outputs.digest }}")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSuggestionKeepsUnchangedContentsWrite(t *testing.T) {
+	target := WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}
+	const digest = "${{ steps.image.outputs.digest }}"
+	writeContents := func(workflow string) string {
+		return strings.ReplaceAll(workflow, "contents: read", "contents: write")
+	}
+	jobScoped := strings.Replace(originalImageWorkflow, "  publish:\n",
+		"  publish:\n    permissions:\n      contents: read\n      packages: write\n", 1)
+	tests := []struct {
+		name   string
+		before string
+		after  string
+		safe   bool
+	}{
+		{
+			name:   "inherited workflow-level write",
+			before: writeContents(originalImageWorkflow),
+			after:  writeContents(proposedImageWorkflow()),
+			safe:   true,
+		},
+		{
+			name:   "job-level write",
+			before: writeContents(jobScoped),
+			after:  writeContents(strings.Replace(proposedImageWorkflow(), "permissions:\n  contents: read\n", "permissions:\n  contents: write\n", 1)),
+			safe:   true,
+		},
+		{
+			name:   "escalated from read",
+			before: originalImageWorkflow,
+			after:  writeContents(proposedImageWorkflow()),
+		},
+		{
+			name:   "added where absent",
+			before: strings.Replace(originalImageWorkflow, "  contents: read\n", "", 1),
+			after: strings.Replace(strings.Replace(proposedImageWorkflow(), "  contents: read\n", "", 1),
+				"      contents: read\n", "      contents: write\n", 1),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateSuggestion([]byte(tt.before), []byte(tt.after), target, digest)
+			if tt.safe && err != nil {
+				t.Fatalf("unchanged permission rejected: %v", err)
+			}
+			if !tt.safe && err == nil {
+				t.Fatal("contents write escalation accepted")
+			}
+		})
+	}
+}
+
+func TestAssistanceDeclinesConditionalPublishers(t *testing.T) {
+	for name, source := range map[string]string{
+		"step": strings.Replace(originalImageWorkflow, "        id: image\n", "        id: image\n        if: github.ref == 'refs/heads/main'\n", 1),
+		"job":  strings.Replace(originalImageWorkflow, "  publish:\n", "  publish:\n    if: github.event_name == 'push'\n", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := AssistanceTarget([]byte(source), ".github/workflows/release.yml", "publish", strings.Repeat("a", 40), "o/r")
+			if !errors.Is(err, errConditionalPublisher) {
+				t.Fatalf("target error %v", err)
+			}
+			_, err = assistanceSubject([]byte(source), WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}, "o/r")
+			if !errors.Is(err, errConditionalPublisher) {
+				t.Fatalf("subject error %v", err)
 			}
 		})
 	}
