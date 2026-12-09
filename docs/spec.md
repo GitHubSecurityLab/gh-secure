@@ -207,7 +207,9 @@ secret scanning, for every visibility. On private/internal or unknown-visibility
 repositories, a disabled push-protection setting is actionable only when
 repository metadata reports base secret scanning enabled. Do not infer
 entitlement from an absent field, a disabled status, or an ambiguous API
-response. Never write when entitlement is unknown.
+response. Never write when entitlement is unknown. An explicitly disabled
+setting is still displayed as disabled, with a separate explanation that
+enablement is blocked until Secret Protection entitlement is established.
 Dependabot means alerts and **security** updates, not version updates.
 CodeQL default setup success means configuration was accepted, not that analysis
 completed; display `run_url` if returned.
@@ -267,7 +269,7 @@ The adapter follows the public REST contract conservatively:
 | Repository metadata | Require a nonempty `default_branch`; retain optional permissions without gating status. Resolve `visibility` from its documented value, checking consistency with `private` when disclosed; missing, unrecognized, or contradictory visibility is unknown. Missing `security_and_analysis` does not mean disabled. |
 | Legacy protection | A valid 200 protection object establishes enabled. The endpoint documents 404 only as resource not found. A 404 with the observed exact message `Branch not protected` establishes disabled; generic 404s, missing/unrecognized messages, and other errors remain unknown. The message is observed behavior, not a documented response contract. |
 | Private reporting | Public repositories use the 200 `enabled` boolean. Private/internal repositories are not applicable based on documented public-only availability. Unknown visibility remains unknown; do not infer not-applicable from an HTTP error. |
-| Push protection | Only explicit metadata status `enabled` or `disabled` establishes state. Missing or unrecognized values remain unknown. |
+| Push protection | Only explicit metadata status `enabled` or `disabled` establishes state. Missing or unrecognized values remain unknown. On non-public or unknown-visibility repositories without established Secret Protection entitlement, an explicit `disabled` is displayed as disabled with an entitlement explanation and is never written. |
 | Dependabot alerts | 204 establishes enabled. The endpoint documents 404 as not enabled; recognize disabled only when the 404 includes the explicit observed message `Vulnerability alerts are disabled.`. Generic `Not Found`, missing/unrecognized messages, and other errors remain unknown because endpoint-level access failures can also return 404. Repository metadata access alone is not sufficient proof. |
 | Dependabot security updates | Require 200 booleans `enabled` and `paused`. Preserve paused information in the diagnostic; enabled-but-paused still counts as a configured enabled setting, not proof updates are running. A 404 remains unknown. |
 | CodeQL default setup | A 200 state of `configured` or `not-configured` establishes enabled or disabled default setup, not the state of advanced setup or completed analysis. Missing/unrecognized values and arbitrary 403/404 responses remain unknown. |

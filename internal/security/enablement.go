@@ -303,6 +303,9 @@ func (p FeaturePlan) settle(check Check, options ApplyOptions) (result Operation
 	if check.Inspection.ManagedBy != "" {
 		return OperationResult{ID: check.ID, Outcome: OutcomeManaged}, true
 	}
+	if check.ID == PushProtection && !SecretProtectionEstablished(p.repository) {
+		return failedOperation(check.ID, fmt.Errorf("cannot enable setting: %s", SecretProtectionDetail)), true
+	}
 	switch {
 	case check.ID == LegacyProtection && !p.rulesets.Known:
 		return failedOperation(check.ID, fmt.Errorf("active rulesets are unknown: %s", p.rulesets.Detail)), true

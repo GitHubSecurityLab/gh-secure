@@ -281,17 +281,19 @@ func TestVisibilityAndSecretScanningFailClosed(t *testing.T) {
 		check      security.CheckID
 		want       security.State
 	}{
-		{"internal push lacks entitlement", repository.VisibilityInternal, "disabled", "disabled", security.PushProtection, security.Unknown},
+		{"internal push lacks entitlement", repository.VisibilityInternal, "disabled", "disabled", security.PushProtection, security.Disabled},
+		{"internal push status missing", repository.VisibilityInternal, "disabled", "", security.PushProtection, security.Unknown},
 		{"private push entitlement present", repository.VisibilityPrivate, "enabled", "disabled", security.PushProtection, security.Disabled},
-		{"unknown visibility", repository.VisibilityUnknown, "disabled", "disabled", security.PushProtection, security.Unknown},
+		{"unknown visibility", repository.VisibilityUnknown, "disabled", "disabled", security.PushProtection, security.Disabled},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repo := fixtureRepo()
 			repo.Visibility, repo.SecretScanning, repo.PushProtection = test.visibility, test.scanning, test.push
 			got := client.Inspect(context.Background(), repo, test.check)
-			if got.State != test.want || got.Detail == "" && test.want == security.Unknown {
-				t.Fatalf("inspection=%+v; want state %s", got, test.want)
+			entitled := security.SecretProtectionEstablished(repo)
+			if got.State != test.want || strings.Contains(got.Detail, "entitlement") == entitled {
+				t.Fatalf("inspection=%+v; want state %s, entitlement explained %t", got, test.want, !entitled)
 			}
 		})
 	}

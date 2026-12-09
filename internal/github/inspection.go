@@ -69,15 +69,16 @@ func (c *Client) inspectSetting(ctx context.Context, repo repository.Repository,
 		}
 		return c.enabledSetting(ctx, base+"/private-vulnerability-reporting")
 	case security.PushProtection:
-		if repo.Visibility != repository.VisibilityPublic &&
-			repo.SecretScanning != "enabled" && repo.PushProtection != "enabled" {
-			return security.Inspection{
-				State: security.Unknown,
-				Detail: "Secret Protection entitlement is not established by repository metadata; " +
-					"contact the organization or enterprise administrator before enabling secret scanning",
-			}
+		if security.SecretProtectionEstablished(repo) {
+			return pushProtectionInspection(repo.PushProtection)
 		}
-		return pushProtectionInspection(repo.PushProtection)
+		// Explicitly disabled is shown as disabled; planning still refuses the
+		// write until entitlement is established.
+		state := security.Unknown
+		if repo.PushProtection == "disabled" {
+			state = security.Disabled
+		}
+		return security.Inspection{State: state, Detail: security.SecretProtectionDetail}
 	case security.DependabotAlerts:
 		if _, err := c.get(ctx, base+"/vulnerability-alerts", nil, http.StatusNoContent); err != nil {
 			// GitHub documents 204 as enabled and 404 as disabled:

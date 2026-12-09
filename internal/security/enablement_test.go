@@ -53,6 +53,32 @@ func enablementReport(states map[CheckID]State) StatusReport {
 	return report
 }
 
+// TestPushProtectionRequiresEstablishedEntitlement keeps an explicitly
+// disabled setting from being written without Secret Protection evidence.
+func TestPushProtectionRequiresEstablishedEntitlement(t *testing.T) {
+	report := enablementReport(map[CheckID]State{PushProtection: Disabled})
+	report.Repository.Visibility = repository.VisibilityPrivate
+	report.Repository.SecurityConfiguration = &repository.SecurityConfiguration{Status: repository.ConfigurationNone}
+	report.Repository.PushProtection = "disabled"
+	plan, err := PlanFeature(report, SecretScanning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &recordingWriter{}
+	result := plan.Apply(t.Context(), writer, ApplyOptions{})
+	if len(writer.calls) != 0 || result.Outcome() != OutcomeFailed || result.Err() == nil || !strings.Contains(result.Err().Error(), "entitlement") {
+		t.Fatalf("calls=%v outcome=%s err=%v", writer.calls, result.Outcome(), result.Err())
+	}
+	report.Repository.SecretScanning = "enabled"
+	plan, err = PlanFeature(report, SecretScanning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := plan.Apply(t.Context(), writer, ApplyOptions{}); result.Outcome() != OutcomeApplied || len(writer.calls) != 1 {
+		t.Fatalf("calls=%v outcome=%s err=%v", writer.calls, result.Outcome(), result.Err())
+	}
+}
+
 // TestFeaturePlansOnlyApplyDisabledSettings checks that only disabled settings produce writes.
 func TestFeaturePlansOnlyApplyDisabledSettings(t *testing.T) {
 	features := []struct {

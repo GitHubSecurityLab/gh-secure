@@ -73,6 +73,19 @@ func enforcedConfigurationControl(configuration *repository.SecurityConfiguratio
 	}, true
 }
 
+// SecretProtectionDetail explains why push protection is not enabled without
+// confirmed Secret Protection entitlement.
+const SecretProtectionDetail = "Secret Protection entitlement is not established by repository metadata; " +
+	"contact the organization or enterprise administrator before enabling secret scanning"
+
+// SecretProtectionEstablished reports whether repository metadata establishes
+// that push protection can be enabled: the repository is public, or secret
+// scanning or push protection is already enabled.
+func SecretProtectionEstablished(repo repository.Repository) bool {
+	return repo.Visibility == repository.VisibilityPublic ||
+		repo.SecretScanning == "enabled" || repo.PushProtection == "enabled"
+}
+
 func unknownConfiguration(reason string) Inspection {
 	return Inspection{
 		State: Unknown,
