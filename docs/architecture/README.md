@@ -1,8 +1,10 @@
 # Go extension architecture
 
-Status: proposed implementation design. The Go extension foundation and library
-preference are recorded in [ADR 0001](decisions/0001-go-extension-foundation.md).
-Behavior is governed by the [specification](../spec.md).
+Status: implemented through task 009; the root Bash script remains the shipping
+extension until the [release and cutover milestones](../release.md#cutover-milestones)
+are met. The Go extension foundation and library preference are recorded in
+[ADR 0001](decisions/0001-go-extension-foundation.md). Behavior is governed by
+the [specification](../spec.md).
 
 ## Goals and constraints
 
@@ -13,29 +15,34 @@ Behavior is governed by the [specification](../spec.md).
 - Make inspection, confirmation, mutation, and reporting separate operations.
 - Preserve explicit safety checks and report failures without false success.
 
-## Intended layout
+## Layout
 
-Task 002 establishes the entry point, command/UI boundaries, and ordered feature
-registry. Task 003 adds repository resolution, the read adapter, typed inspection
-results, and status rendering. Task 004 adds inspection-derived feature plans,
-typed writes, and independent operation results. Task 005 adds confirmation,
-orchestration, and enablement summaries. Release integration remains task-006
-work:
+Task 002 established the entry point, command/UI boundaries, and ordered feature
+registry. Task 003 added repository resolution, the read adapter, typed
+inspection results, and status rendering. Task 004 added inspection-derived
+feature plans, typed writes, and independent operation results. Task 005 added
+confirmation, orchestration, and enablement summaries. Task 006 added the
+release workflow, task 008 the workflow attestation check and assistance, and
+task 009 visibility-aware behavior:
 
 ```text
-cmd/gh-secure/main.go       process entry point and exit-code mapping
-internal/cmd/              Cobra root/status commands, enable handler, flags, wiring
-internal/repository/       explicit/current/prompted target resolution and metadata
-internal/github/           authenticated REST adapter, DTOs, endpoint error mapping
-internal/security/         feature registry, inspection, feature planning/apply/results
-internal/ui/               terminal streams, confirmations, human-readable rendering
-internal/provenance/       workflow configuration, publication discovery, registry identities, verification and patch suggestions
-testdata/                  sanitized shared fixtures only when needed
-docs/                      specification, architecture decisions, task prompts
+cmd/gh-secure/main.go       process entry point, signal handling and exit code
+internal/cmd/               Cobra commands and wiring: root.go (root/enable and status
+                            commands, shared target), enable.go, status.go,
+                            provenance.go, metadata.go, auth.go
+internal/repository/        explicit/current/prompted target resolution and metadata
+internal/github/            authenticated REST adapter, DTOs, endpoint error mapping,
+                            default-branch workflow retrieval
+internal/security/          feature registry, inspection, feature planning/apply/results
+internal/ui/                terminal streams, confirmations, human-readable rendering
+internal/provenance/        workflow publisher/attestation detection, findings rendering,
+                            consented Copilot patch suggestions (testdata/ holds
+                            workflow fixtures)
+docs/                       specification, architecture decisions, task records, release guide
 ```
 
-Keep tests beside the packages they exercise. Use package-local `testdata` for
-fixtures that are not shared. Do not introduce a public `pkg/` API, plugin
+Keep tests beside the packages they exercise, with package-local `testdata` for
+fixtures. There is no shared top-level `testdata/` directory. Do not introduce a public `pkg/` API, plugin
 framework, generic dependency container, or one package per trivial type.
 
 ## Dependency policy
