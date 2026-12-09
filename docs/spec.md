@@ -21,6 +21,9 @@ generation, creating a security policy file, a TUI, or new JSON/config-file APIs
 On 2026-10-30 the maintainer revised the initial separate-command choice:
 normal `gh secure` (without feature selectors), `gh secure --dry-run`, and
 `gh secure status` include a read-only workflow-source configuration check.
+The settings handler and the workflow check share one repository metadata
+lookup. If that lookup fails, only its error is reported and the workflow check
+is skipped; later settings failures do not skip the workflow check.
 Resolve the default branch to one commit and read at most 100 workflows at that
 SHA, without enumerating runs, releases, or registry contents. Other branches
 and historical releases are explicitly outside this static check's coverage.

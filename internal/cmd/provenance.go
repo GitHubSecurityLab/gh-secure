@@ -83,7 +83,7 @@ func NewProvenanceHandler(
 		if err != nil {
 			return err
 		}
-		meta, err := client.Repository(ctx, target)
+		meta, err := repositoryMetadata(ctx, client, target)
 		if err != nil {
 			return err
 		}

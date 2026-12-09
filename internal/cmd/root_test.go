@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GitHubSecurityLab/gh-secure/internal/repository"
 	"github.com/GitHubSecurityLab/gh-secure/internal/security"
 	"github.com/GitHubSecurityLab/gh-secure/internal/ui"
 )
@@ -329,5 +330,56 @@ func TestOperationalErrorsAndContext(t *testing.T) {
 				t.Fatalf("canceled command executed a dependency: calls=%d", calls)
 			}
 		})
+	}
+}
+
+type countingMetadata struct {
+	calls int
+	err   error
+}
+
+func (m *countingMetadata) Repository(context.Context, repository.Target) (repository.Repository, error) {
+	m.calls++
+	return repository.Repository{}, m.err
+}
+
+func TestWorkflowCheckSharesRepositoryMetadata(t *testing.T) {
+	target := repository.Target{Host: "github.com", Owner: "o", Name: "r"}
+	tests := []struct {
+		name             string
+		metadataErr      error
+		settingsErr      error
+		wantWorkflowRuns bool
+	}{
+		{name: "metadata failure reported once", metadataErr: errors.New("HTTP 404"), wantWorkflowRuns: false},
+		{name: "later settings failure still checks workflows", settingsErr: errors.New("ruleset failed"), wantWorkflowRuns: true},
+	}
+	for _, tt := range tests {
+		for _, args := range [][]string{{}, {"status"}} {
+			t.Run(tt.name+fmt.Sprint(args), func(t *testing.T) {
+				metadata := &countingMetadata{err: tt.metadataErr}
+				settings := func(ctx context.Context) error {
+					if _, err := repositoryMetadata(ctx, metadata, target); err != nil {
+						return err
+					}
+					return tt.settingsErr
+				}
+				workflowRuns := 0
+				deps := Dependencies{
+					Resolve: func(context.Context, string) (repository.Target, error) { return target, nil },
+					Enable:  func(ctx context.Context, _ EnableOptions) error { return settings(ctx) },
+					Status:  func(ctx context.Context, _ StatusOptions) error { return settings(ctx) },
+					WorkflowCheck: func(ctx context.Context, _ StatusOptions) error {
+						workflowRuns++
+						_, err := repositoryMetadata(ctx, metadata, target)
+						return err
+					},
+				}
+				code, _, errOut := execute(t, args, deps)
+				if code != 1 || metadata.calls != 1 || (workflowRuns == 1) != tt.wantWorkflowRuns {
+					t.Fatalf("code %d metadata lookups %d workflow checks %d stderr %q", code, metadata.calls, workflowRuns, errOut)
+				}
+			})
+		}
 	}
 }

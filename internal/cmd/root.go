@@ -109,7 +109,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 				Yes:               yes,
 				DryRun:            dryRun,
 			})
-			if len(args) == 0 && deps.WorkflowCheck != nil {
+			if len(args) == 0 && deps.WorkflowCheck != nil && !metadataFailed(ctx) {
 				err = errors.Join(err, deps.WorkflowCheck(ctx, StatusOptions{
 					Repository: repo,
 				}))
@@ -155,7 +155,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 				return err
 			}
 			err = deps.Status(ctx, StatusOptions{Repository: repo})
-			if deps.WorkflowCheck != nil {
+			if deps.WorkflowCheck != nil && !metadataFailed(ctx) {
 				err = errors.Join(err, deps.WorkflowCheck(ctx, StatusOptions{
 					Repository: repo,
 				}))
@@ -170,7 +170,11 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 
 type targetContextKey struct{}
 
+// commandTarget pins one target and one repository metadata lookup for the
+// settings handler and the workflow check. The workflow check is skipped when
+// that lookup fails, so an access error is reported once.
 func commandTarget(ctx context.Context, repo string, resolve func(context.Context, string) (repository.Target, error)) (context.Context, error) {
+	ctx = withSharedMetadata(ctx)
 	if resolve == nil {
 		return ctx, nil
 	}

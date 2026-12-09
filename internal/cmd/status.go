@@ -54,7 +54,7 @@ func NewStatusHandler(
 		if err != nil {
 			return err
 		}
-		report, err := security.InspectStatus(ctx, reader, target)
+		report, err := security.InspectStatus(ctx, sharedMetadataReader{reader}, target)
 		if len(report.Checks) > 0 {
 			if renderErr := streams.RenderStatus(report); renderErr != nil {
 				return renderErr

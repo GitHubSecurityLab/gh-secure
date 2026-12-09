@@ -34,7 +34,7 @@ func NewEnableHandler(
 		if err != nil {
 			return err
 		}
-		repo, err := client.Repository(ctx, target)
+		repo, err := repositoryMetadata(ctx, client, target)
 		if err != nil {
 			return fmt.Errorf("inspect repository metadata: %w", err)
 		}
