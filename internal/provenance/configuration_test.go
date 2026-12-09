@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+// Fixture workflows pin actions to full commit SHAs; findings echo the ref.
+const (
+	fixtureBuildPush = "docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8"
+	fixtureAttest    = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
+	fixtureReusable  = "example/build/.github/workflows/publish.yml@0123456789abcdef0123456789abcdef01234567"
+)
+
 func TestWorkflowDetectionFixtures(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -21,7 +28,7 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 				{
 					Workflow:  ".github/workflows/sbom-only.yml",
 					Job:       "publish",
-					Publisher: "docker/build-push-action@v6",
+					Publisher: fixtureBuildPush,
 					State:     "missing",
 				},
 			},
@@ -33,13 +40,13 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 				{
 					Workflow:  ".github/workflows/unified-sbom.yml",
 					Job:       "publish",
-					Publisher: "docker/build-push-action@v6",
+					Publisher: fixtureBuildPush,
 					State:     "missing",
 				},
 				{
 					Workflow:  ".github/workflows/unified-sbom.yml",
 					Job:       "publish",
-					Publisher: "actions/attest@v4",
+					Publisher: fixtureAttest,
 					State:     "review",
 				},
 			},
@@ -51,7 +58,7 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 				{
 					Workflow:  ".github/workflows/provenance.yml",
 					Job:       "publish",
-					Publisher: "actions/attest@v4",
+					Publisher: fixtureAttest,
 					State:     "adopted",
 				},
 			},
@@ -75,7 +82,7 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 				{
 					Workflow:  ".github/workflows/reusable.yml",
 					Job:       "publish",
-					Publisher: "example/build/.github/workflows/publish.yml@v1",
+					Publisher: fixtureReusable,
 					State:     "review",
 				},
 			},
@@ -91,7 +98,7 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 				{
 					Workflow:  ".github/workflows/provenance.yml",
 					Job:       "publish",
-					Publisher: "actions/attest@v4",
+					Publisher: fixtureAttest,
 					State:     "adopted",
 				},
 			},

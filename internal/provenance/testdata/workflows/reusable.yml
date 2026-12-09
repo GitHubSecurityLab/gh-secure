@@ -6,4 +6,4 @@ permissions:
   contents: read
 jobs:
   publish:
-    uses: example/build/.github/workflows/publish.yml@v1
+    uses: example/build/.github/workflows/publish.yml@0123456789abcdef0123456789abcdef01234567 # v1 (fictional fixture repository)
