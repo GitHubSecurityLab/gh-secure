@@ -69,7 +69,7 @@ lint: lint-workflows $(GOLANGCI_LINT) ## Run Go static analysis and formatting, 
 lint-workflows: $(ACTIONLINT) ## Check GitHub Actions workflows with actionlint
 	"$(ACTIONLINT)" -shellcheck= -pyflakes=
 
-vulncheck: $(GOVULNCHECK) ## Report known vulnerabilities in reachable code (needs network)
+vulncheck: $(GOVULNCHECK) ## Report known vulnerabilities in reachable code (needs network: vuln.go.dev; proxy.golang.org for tool/module downloads; telemetry not required)
 	"$(GOVULNCHECK)" ./...
 
 fmt: $(GOLANGCI_LINT) ## Format Go code and organize imports

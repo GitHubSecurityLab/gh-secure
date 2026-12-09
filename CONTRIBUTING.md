@@ -20,8 +20,8 @@ remains the shipping extension until the port's acceptance and cutover gates pas
 
 #### Toolchain and dependencies
 
-- Go 1.26.7 minimum; CI tests Go 1.26.7 and 1.27.3, and runs vulnerability
-  scanning with Go 1.27.4.
+- Go 1.26.7 minimum; CI tests Go 1.26.7 and 1.27.4, and runs vulnerability
+  scanning and release builds with Go 1.27.4.
 - `github.com/cli/go-gh/v2` v2.17.0 for shared GitHub CLI conventions.
 - `github.com/spf13/cobra` v1.10.2 for command parsing.
 - `gh` 2.101.0 is the initial supported/tested runtime baseline. Go unit tests and
@@ -49,7 +49,7 @@ install the development binary over the shipping extension.
 into `bin/tools` on first use (`make tools` installs every pinned tool, including
 govulncheck v1.9.0); no global installation or application dependency change is
 needed. The first installation needs network access and a Go toolchain new
-enough to build the tools (CI uses Go 1.27.3 or 1.27.4). Subsequent runs reuse
+enough to build the tools (CI uses Go 1.27.4). Subsequent runs reuse
 the pinned binaries. Versions are defined in the Makefile and shared by local
 development and CI; Dependabot does not update them.
 Override `GO` if needed, for example `make test GO=/path/to/go`.
@@ -77,16 +77,16 @@ scan, so run it with the current Go release. `make clean` removes only the
 development binary, retaining cached tools and leaving the shipping script
 untouched.
 
-CI ([.github/workflows/go.yml](./.github/workflows/go.yml)) runs its checks
+CI ([.github/workflows/go-test.yml](./.github/workflows/go-test.yml), "Go Tests") runs its checks
 through Makefile targets, so `make check` plus `make test-race`, `make vet`, and `make vulncheck`
 reproduce it locally:
 
 - `test`: `make deps`, `mod-check`, `build`, `test-offline`, `test-hooks`, and `vet` on Linux,
-  macOS, and Windows with Go 1.27.3, and on Linux with Go 1.26.7. Linux jobs
+  macOS, and Windows with Go 1.27.4, and on Linux with Go 1.26.7. Linux jobs
   also run `make test-race`. Windows installs GNU Make 4.4.1 with Chocolatey
   and runs recipes in Git Bash. [.gitattributes](./.gitattributes) keeps LF
   line endings on every platform; CRLF checkouts break `make mod-check`.
-- `lint`: `make lint` on Go 1.27.3.
+- `lint`: `make lint` on Go 1.27.4.
 - `vulncheck`: `make vulncheck` on Go 1.27.4.
 
 Workflows run on pull requests (any base branch, so stacked pull requests are
@@ -128,7 +128,7 @@ lifecycle. Do not bypass the hook to hide a failure.
 
 Local hooks are a convenience, not a security boundary: they can be bypassed
 or absent in another clone. CI repeats validation; maintainers should require
-the Go workflow's checks in branch protection/rulesets for `main`.
+the Go Tests workflow's checks in branch protection/rulesets for `main`.
 Dependency vulnerability scanning is provided separately by `make vulncheck`
 and CI, not this hook. Secret push protection is a recommended additional layer.
 The first tool installation and uncached dependencies still need network access.

@@ -10,9 +10,22 @@ tag/release, publishing a release, and retiring the Bash entry point. Live
 mutation smoke tests also require separate approval and an approved disposable
 repository.
 
-The workflow pins `cli/gh-extension-precompile` v2.2.0 to commit
-`76961aa3bd1123d0a6fd42d0a41aca0696937c39`, uses Go 1.27.3, and builds only
-these six precompiled targets:
+Release safeguards:
+
+- A repository ruleset restricts who can create `v*` tags.
+- The workflow job runs in the `release` deployment environment, so a run
+  starts only after a GitHub Security Lab organization member approves it.
+- The workflow token has no default permissions. The release job alone receives
+  `contents: write` (draft release), `id-token: write`, and
+  `attestations: write` (build provenance attestations); checkout does not
+  persist credentials.
+- Releases for the same tag are serialized and not canceled mid-run.
+
+The workflow pins `actions/checkout` v7.0.1 to commit
+`3d3c42e5aac5ba805825da76410c181273ba90b1` and `cli/gh-extension-precompile`
+v2.2.0 to commit `76961aa3bd1123d0a6fd42d0a41aca0696937c39`, uses Go 1.27.4,
+generates artifact attestations, and builds only these six precompiled
+targets:
 
 | OS | CPU |
 | --- | --- |
@@ -33,9 +46,8 @@ cut over. Follow this sequence for each release:
 1. **Pass the gates.** Start from an up-to-date `main` commit with a clean
    checkout. Run `make check`, `make test-race`, `make vet`, and `make vulncheck`;
    confirm the approved OS/CPU matrix and the task 006 install, upgrade, and
-   rollback evidence. Resolve the release workflow's pinned Go toolchain against
-   the current security scan before tagging; the currently configured Go
-   1.27.3 has a known standard-library finding noted below.
+   rollback evidence. Confirm the release workflow's pinned Go toolchain
+   (currently 1.27.4) has a clean `make vulncheck` result before tagging.
 2. **Choose and record the version.** Candidate tags use
    `v2.0.0-rc.N` (increment `N` for each candidate); the planned first stable Go
    release is `v2.0.0`, as recorded in the specification. The tag is injected
@@ -49,9 +61,12 @@ cut over. Follow this sequence for each release:
    confirm its version. A local build can check
    naming and the native executable without creating a tag or release; it does
    not replace cross-platform runtime or uploaded-asset verification.
-4. **Publish only with approval.** Pushing a `v*` tag creates a draft release.
-   A maintainer must review the draft assets and explicitly approve publishing
-   that release. Re-running a tag workflow can replace existing assets, so do
+4. **Approve the run, then publish only with approval.** Pushing a `v*` tag
+   (permitted by the tag ruleset) queues the release workflow, which waits for a
+   Security Lab organization member to approve the `release` environment. The
+   approved run creates a draft release with attestations for each binary.
+   Verify the attestations (below), then a maintainer must review the draft
+   assets and explicitly approve publishing that release. Re-running a tag workflow can replace existing assets, so do
    not rerun it against an existing release without explicit approval.
 5. **Cut over separately.** Publishing the approved stable `v2.0.0` release
    makes the compiled extension available to `gh extension install` and
@@ -80,20 +95,18 @@ make vulncheck
 ```
 
 `make vulncheck` needs access to the vulnerability database and scans using the
-selected Go toolchain. The release workflow still uses Go 1.27.3, whose
-standard library is affected by GO-2026-6859. A clean scan with Go 1.27.4 does
-not establish that binaries built with 1.27.3 are unaffected; review the release
-toolchain separately before releasing.
+selected Go toolchain, so run it with the release toolchain:
+`GOTOOLCHAIN=go1.27.4 make vulncheck`.
 
 The release workflow builds tag-versioned binaries into `dist/` with CGO
 disabled. To reproduce the artifact build locally without creating a release:
 
 ```bash
-GOTOOLCHAIN=go1.27.3 ./scripts/build-release.sh v2.0.0-rc.1
+GOTOOLCHAIN=go1.27.4 ./scripts/build-release.sh v2.0.0-rc.1
 ./dist/gh-secure_v2.0.0-rc.1_darwin-arm64 --version
 ```
 
-The six named artifacts were built with Go 1.27.3 on macOS arm64; the native
+Task 006 built the six named artifacts with Go 1.27.3 on macOS arm64; the native
 Darwin arm64 executable reports `gh-secure v2.0.0-rc.1`. This is not
 cross-platform runtime, release-upload, or install/upgrade evidence. Release
 acceptance still requires launch verification on the remaining five target
@@ -101,9 +114,45 @@ OS/CPU combinations and fresh-install and shell-to-binary upgrade checks using
 an isolated `gh` configuration and an approved candidate release. Do not use a
 maintainer's normal extension installation for these checks.
 
+Release binaries carry build provenance attestations. After downloading an
+asset from the draft or published release, verify it was built by this
+repository's release workflow:
+
+```bash
+gh release download v2.0.0-rc.1 -R GitHubSecurityLab/gh-secure \
+  -p 'gh-secure_v2.0.0-rc.1_linux-amd64'
+gh attestation verify gh-secure_v2.0.0-rc.1_linux-amd64 \
+  -R GitHubSecurityLab/gh-secure \
+  --signer-workflow GitHubSecurityLab/gh-secure/.github/workflows/release.yml
+```
+
 The precompile action uploads with `--clobber` when a release for the tag
 already exists. Re-running the workflow against an existing release can replace
 its assets; do so only with explicit maintainer approval.
+
+## Cutover milestones
+
+The Go port replaces the Bash extension only after these milestones, in order.
+Each later step needs its own explicit maintainer approval:
+
+1. **Port acceptance.** Every gate in the
+   [specification's port acceptance gates](./spec.md#port-acceptance-gates) has
+   recorded offline evidence, CI ("Go Tests") is green on `main`, and the review
+   of the Go port pull request is complete.
+2. **Release pipeline.** This runbook, the `release` environment, the `v*` tag
+   ruleset, and attestation verification are agreed and documented.
+3. **Candidate release.** Tag `v2.0.0-rc.N`, approve the release run, verify the
+   six binaries and their attestations, and publish the candidate as a
+   pre-release.
+4. **Candidate verification.** Launch every target binary, then test fresh
+   install, shell-to-binary upgrade, and rollback with an isolated `gh`
+   configuration. Run any live smoke test only against an approved disposable
+   repository.
+5. **Stable release and cutover.** Publish `v2.0.0`, which switches
+   `gh extension install`/`upgrade` to the Go binary, with the rollback steps
+   below ready.
+6. **Bash retirement.** Remove the root Bash script in a later, separately
+   approved change once the Go release has proven stable.
 
 ## Migration and behavior
 
