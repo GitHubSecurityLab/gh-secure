@@ -191,7 +191,9 @@ func Execute(ctx context.Context, args []string, version string, streams ui.Stre
 		return 0
 	}
 
-	fmt.Fprintf(streams.ErrOut, "Error: %s\n", err)
+	if renderErr := streams.RenderError(err); renderErr != nil {
+		fmt.Fprintln(streams.ErrOut, renderErr)
+	}
 	var invocation *invocationError
 	if errors.As(err, &invocation) {
 		fmt.Fprintln(streams.ErrOut, "Run 'gh secure --help' for usage.")

@@ -13,7 +13,13 @@ import (
 // Not-applicable checks are excluded from totals; unknown checks never count as enabled.
 func (s Streams) RenderStatus(report security.StatusReport) error {
 	var text strings.Builder
-	fmt.Fprintf(&text, "Security status for %s\nDefault branch: %q\n", report.Repository.Target, report.Repository.DefaultBranch)
+	if s.TerminalOutput {
+		s.heading(&text, "Security Status")
+		fmt.Fprintf(&text, "%s Repository: %s\n", s.style(blue, "ℹ"), report.Repository.Target)
+	} else {
+		fmt.Fprintf(&text, "Security status for %s\n", report.Repository.Target)
+	}
+	fmt.Fprintf(&text, "Default branch: %q\n", report.Repository.DefaultBranch)
 	fmt.Fprintf(&text, "Visibility: %s\n", report.Repository.Visibility)
 	if report.Repository.VisibilityDetail != "" {
 		fmt.Fprintf(&text, "  %s\n", report.Repository.VisibilityDetail)
@@ -31,16 +37,20 @@ func (s Streams) RenderStatus(report security.StatusReport) error {
 		if !check.Inspection.State.Valid() {
 			return fmt.Errorf("invalid inspection state for %s", check.ID)
 		}
-		state := string(check.Inspection.State)
-		if s.ColorEnabled {
-			state = stateColor(state)
+		if !s.TerminalOutput {
+			rows = append(rows, []string{check.Label, string(check.Inspection.State)})
 		}
-		rows = append(rows, []string{check.Label, state})
 	}
-	if err := writeTable(&text, rows); err != nil {
-		return fmt.Errorf("render status table: %w", err)
+	if !s.TerminalOutput {
+		if err := writeTable(&text, rows); err != nil {
+			return fmt.Errorf("render status table: %w", err)
+		}
 	}
 	for _, check := range report.Checks {
+		if s.TerminalOutput {
+			icon, color := stateMarker(check.Inspection.State)
+			s.checkRow(&text, icon, color, check.Label, string(check.Inspection.State))
+		}
 		if check.Inspection.Detail != "" {
 			fmt.Fprintf(&text, "  %s: %s\n", check.Label, check.Inspection.Detail)
 		}
@@ -63,13 +73,31 @@ func (s Streams) RenderStatus(report security.StatusReport) error {
 		fmt.Fprintf(&text, "Inspection incomplete: %d/6 checks completed\n", len(report.Checks))
 	}
 	baseURL := report.Repository.Target.WebURL()
-	fmt.Fprintf(&text, "\nSecurity settings: %s/settings/security_analysis\nSecurity overview: %s/security\n", baseURL, baseURL)
+	text.WriteByte('\n')
+	if s.TerminalOutput {
+		fmt.Fprintln(&text, s.style(bold, "Next Steps"))
+	}
+	s.followUp(&text, "Security settings", baseURL+"/settings/security_analysis")
+	s.followUp(&text, "Security overview", baseURL+"/security")
 	for _, check := range report.Checks {
 		if check.ID == security.PrivateReporting && check.Inspection.State == security.Enabled {
-			fmt.Fprintf(&text, "Private reporting: %s/security/advisories/new\n", baseURL)
+			s.followUp(&text, "Private reporting", baseURL+"/security/advisories/new")
 		}
 	}
 	return writeAll(s.Out, "security status", text.String())
+}
+
+func stateMarker(state security.State) (string, string) {
+	switch state {
+	case security.Enabled:
+		return "✓", green
+	case security.Unknown:
+		return "⚠", magenta
+	case security.Disabled:
+		return "○", yellow
+	default:
+		return "⊘", muted
+	}
 }
 
 func statusMetadata(value string) string {

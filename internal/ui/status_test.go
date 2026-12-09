@@ -143,7 +143,7 @@ func TestRenderStatusTablePlainWhenPiped(t *testing.T) {
 	}
 }
 
-func TestRenderStatusTableColorsStatesWhenEnabled(t *testing.T) {
+func TestRenderTerminalStatusColorsAndAlignsStates(t *testing.T) {
 	var out bytes.Buffer
 	report := security.StatusReport{Checks: []security.Check{
 		{ID: security.LegacyProtection, Label: "Legacy branch protection", Inspection: security.Inspection{State: security.Enabled}},
@@ -156,20 +156,15 @@ func TestRenderStatusTableColorsStatesWhenEnabled(t *testing.T) {
 	}
 	for _, text := range []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"} {
 		if !strings.Contains(out.String(), text) {
-			t.Errorf("colored status table missing %q in:\n%q", text, out.String())
+			t.Errorf("colored status missing %q in:\n%q", text, out.String())
 		}
 	}
 	plain := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "").Replace(out.String())
-	tableStart := strings.Index(plain, "\nCheck")
-	if tableStart < 0 {
-		t.Fatalf("status table missing from colored output:\n%s", plain)
-	}
-	lines := strings.Split(plain[tableStart+1:], "\n")
 	var stateColumns []int
-	for _, line := range lines[1:] {
+	for _, line := range strings.Split(plain, "\n") {
 		for _, state := range []string{"enabled", "unknown", "disabled"} {
 			if strings.HasSuffix(line, state) {
-				stateColumns = append(stateColumns, strings.Index(line, state))
+				stateColumns = append(stateColumns, len([]rune(strings.TrimSuffix(line, state))))
 			}
 		}
 	}
