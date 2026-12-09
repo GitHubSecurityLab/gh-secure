@@ -2,10 +2,8 @@
 
 ## Current status
 
-The root `gh-secure` Bash script and the existing installation path remain the
-shipping extension. The precompile workflow is configured to create a **draft**
-release after a `v*` tag is pushed. No candidate or stable tag/release has been
-created by this task. A maintainer must separately approve creating a candidate
+The precompile workflow is configured to create a **draft**
+release after a `v*` tag is pushed. A maintainer must separately approve creating a candidate
 tag/release, publishing a release, and retiring the Bash entry point. Live
 mutation smoke tests also require separate approval and an approved disposable
 repository.
@@ -45,7 +43,7 @@ cut over. Follow this sequence for each release:
 
 1. **Pass the gates.** Start from an up-to-date `main` commit with a clean
    checkout. Run `make check`, `make test-race`, `make vet`, and `make vulncheck`;
-   confirm the approved OS/CPU matrix and the task 006 install, upgrade, and
+   confirm the approved OS/CPU matrix and the install, upgrade, and
    rollback evidence. Confirm the release workflow's pinned Go toolchain
    (currently 1.27.4) has a clean `make vulncheck` result before tagging.
 2. **Choose and record the version.** Candidate tags use
@@ -68,7 +66,7 @@ cut over. Follow this sequence for each release:
    Verify the attestations (below), then a maintainer must review the draft
    assets and explicitly approve publishing that release. Re-running a tag workflow can replace existing assets, so do
    not rerun it against an existing release without explicit approval.
-5. **Cut over separately.** Publishing the approved stable `v2.0.0` release
+5. **Cut over separately. This is specific to release v2.0.0, ignore for later releases** Publishing the approved stable `v2.0.0` release
    makes the compiled extension available to `gh extension install` and
    `upgrade`, changing the installed implementation from Bash to Go. Do this
    only after all release and isolated migration/rollback checks pass. Keep the
@@ -106,7 +104,8 @@ GOTOOLCHAIN=go1.27.4 ./scripts/build-release.sh v2.0.0-rc.1
 ./dist/gh-secure_v2.0.0-rc.1_darwin-arm64 --version
 ```
 
-Task 006 built the six named artifacts with Go 1.27.3 on macOS arm64; the native
+During release preparation, the six named artifacts were built with Go 1.27.3 on
+macOS arm64; the native
 Darwin arm64 executable reports `gh-secure v2.0.0-rc.1`. This is not
 cross-platform runtime, release-upload, or install/upgrade evidence. Release
 acceptance still requires launch verification on the remaining five target
@@ -132,13 +131,15 @@ its assets; do so only with explicit maintainer approval.
 
 ## Cutover milestones
 
+**This is specific to release v2.0.0, ignore for later releases**
+
 The Go port replaces the Bash extension only after these milestones, in order.
 Each later step needs its own explicit maintainer approval:
 
-1. **Port acceptance.** Every gate in the
-   [specification's port acceptance gates](./spec.md#port-acceptance-gates) has
+1. **Acceptance.** Every gate in the
+   [specification's acceptance gates](./spec.md#acceptance-gates) has
    recorded offline evidence, CI ("Go Tests") is green on `main`, and the review
-   of the Go port pull request is complete.
+   of the Go implementation pull request is complete.
 2. **Release pipeline.** This runbook, the `release` environment, the `v*` tag
    ruleset, and attestation verification are agreed and documented.
 3. **Candidate release.** Tag `v2.0.0-rc.N`, approve the release run, verify the

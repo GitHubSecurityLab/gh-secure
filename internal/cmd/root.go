@@ -224,7 +224,6 @@ func validateRepository(repo string, explicit bool) error {
 func helpText() string {
 	var text strings.Builder
 	text.WriteString("Configure security features for one repository.\n\n")
-	text.WriteString("The Go port is in development; the root Bash extension remains the shipping tool.\n")
 	text.WriteString("Enablement inspects, plans, and confirms every change before writing. Status is read-only.\n\n")
 	text.WriteString("Visibility-aware behavior: private vulnerability reporting is public-only. Secret scanning enables push protection only; private/internal repositories require existing base scanning. Enforced or uncertain security configuration control blocks writes.\n\n")
 	text.WriteString("Without feature selectors, enablement and status also check default-branch workflow attestation adoption.\n")

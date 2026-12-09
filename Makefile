@@ -43,7 +43,7 @@ $(GOVULNCHECK):
 deps: ## Download application dependencies (needed before offline tests)
 	$(GO) mod download
 
-build: ## Build the Go port without overwriting the shipping Bash script
+build: ## Build the Go binary without overwriting the root Bash script
 	$(GO) build -mod=readonly -o bin/gh-secure ./cmd/gh-secure
 
 test: ## Run all unit tests (no GitHub credentials required)

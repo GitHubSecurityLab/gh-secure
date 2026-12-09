@@ -38,8 +38,6 @@ You can also use it from the GitHub Copilot CLI or the GitHub Copilot App, or an
 gh extension install GitHubSecurityLab/gh-secure
 ```
 
-The Bash extension remains the shipping version until the Go port completes its release and cutover checks. See the [release and rollback guide](./docs/release.md) for the current status and migration instructions.
-
 ### Prerequisites
 
 - [GitHub CLI](https://cli.github.com) (`gh`) installed and authenticated
@@ -72,7 +70,7 @@ The Go development binary uses headings and icons in terminals, and plain-text t
 
 The check stops at the first recognizable provenance configuration. Otherwise it lists publishing jobs (Docker, npm, PyPI, crates.io, RubyGems, Maven, and `gh release create`/`upload`) that are **missing** attestations, and items to **review** that it cannot judge, such as reusable workflows, unknown actions, or conditional steps. Missing attestations, workflow entries it could not inspect, and errors make the command fail; review items alone do not. SBOM attestations do not count as provenance.
 
-**2. Optionally get help.** For a supported Docker publishing job, `provenance assist` asks GitHub Copilot to suggest attestation steps and prints a patch. It never edits files: you review and apply the patch, then commit, push, and open a pull request yourself. Other publishers get manual guidance.
+**2. Optionally get help.** For a supported Docker publishing job, `provenance assist` asks GitHub Copilot to suggest attestation steps and prints a patch. *It will use your Copilot AI credits allowance for this task.* It never edits files: you review and apply the patch, then commit, push, and open a pull request yourself. Other publishers get manual guidance.
 
 ```bash
 ./bin/gh-secure provenance assist --workflow .github/workflows/release.yml --job publish --consent
@@ -173,7 +171,7 @@ These features significantly raise the security baseline of your project, but no
 
 ## Development
 
-The shipping extension is still the root Bash script. The Go implementation covers status, feature enablement, and workflow attestation checks, with offline tests and CI.
+For versions `1.x.x`, the shipping extension is still the root Bash script. Starting version `2.0.0` the Go implementation covers status, feature enablement, and workflow attestation checks, with offline tests and CI.
 
 To build and run the Go binary locally (Go 1.26.7 or later and GNU Make):
 
@@ -184,9 +182,9 @@ make build                       # writes bin/gh-secure; never overwrites the ro
 ./bin/gh-secure status --repo owner/repo
 ```
 
-Run the binary directly as `./bin/gh-secure`. Installing the checkout with `gh extension install .` would run the root Bash script, not the Go binary. See [Contributing](./CONTRIBUTING.md#go-port) for validation commands.
+Run the binary directly as `./bin/gh-secure`. Installing the checkout with `gh extension install .` would run the root Bash script, not the Go binary. See [Contributing](./CONTRIBUTING.md#go-development) for validation commands.
 
-Design documents live in the [Go port development guide](./docs/README.md), including the [specification](./docs/spec.md), [architecture](./docs/architecture/README.md), the [task queue](./docs/tasks/README.md), and the [release guide](./docs/release.md). Installation remains unchanged until the port's acceptance and cutover gates pass.
+Design documents: the [specification](./docs/spec.md), [architecture](./docs/architecture/README.md), and the [release guide](./docs/release.md).
 
 ## License
 

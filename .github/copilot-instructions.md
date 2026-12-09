@@ -1,9 +1,8 @@
 # Repository instructions for Copilot
 
-Read `CONTRIBUTING.md`, `docs/spec.md`, `docs/architecture/README.md`, and the
-relevant task in `docs/tasks/` before changing the Go port. The root `gh-secure`
-Bash script remains the shipping extension until the cutover gates pass.
-Build Go with `make build`, never a bare build that could overwrite that script.
+Read `CONTRIBUTING.md`, `docs/spec.md`, and `docs/architecture/README.md`
+before changing Go code. Build Go with `make build`, never a bare build that
+could overwrite the root `gh-secure` Bash script.
 
 ## PR workflow
 

@@ -1,10 +1,6 @@
 # Go extension architecture
 
-Status: implemented through task 009; the root Bash script remains the shipping
-extension until the [release and cutover milestones](../release.md#cutover-milestones)
-are met. The Go extension foundation and library preference are recorded in
-[ADR 0001](decisions/0001-go-extension-foundation.md). Behavior is governed by
-the [specification](../spec.md).
+Behavior is governed by the [specification](../spec.md).
 
 ## Goals and constraints
 
@@ -16,14 +12,6 @@ the [specification](../spec.md).
 - Preserve explicit safety checks and report failures without false success.
 
 ## Layout
-
-Task 002 established the entry point, command/UI boundaries, and ordered feature
-registry. Task 003 added repository resolution, the read adapter, typed
-inspection results, and status rendering. Task 004 added inspection-derived
-feature plans, typed writes, and independent operation results. Task 005 added
-confirmation, orchestration, and enablement summaries. Task 006 added the
-release workflow, task 008 the workflow attestation check and assistance, and
-task 009 visibility-aware behavior:
 
 ```text
 cmd/gh-secure/main.go       process entry point, signal handling and exit code
@@ -60,8 +48,8 @@ framework, generic dependency container, or one package per trivial type.
 Use the standard library for contexts, JSON, errors, HTTP test servers, and simple
 formatting. Check actual exported APIs and compatible versions during
 implementation. Shared origin alone is not justification for a new dependency.
-Avoid `github.com/cli/cli/v2/internal/...` (not importable here), and require an ADR
-before importing other `cli/cli/v2` application packages. Do not implement a
+Avoid `github.com/cli/cli/v2/internal/...` (not importable here), and require a
+documented design decision before importing other `cli/cli/v2` application packages. Do not implement a
 separate token store or login flow. Direct REST calls are preferred over
 subprocesses running `gh api` and parsing its output.
 
@@ -128,7 +116,7 @@ handling at the entry point. Do not automatically retry writes, roll back settin
 or report asynchronous CodeQL configuration as a completed successful analysis.
 Avoid persistent response caching of security settings.
 
-Task 008 adds a workflow-first configuration check to normal unselected
+A workflow-first configuration check is added to normal unselected
 enablement, dry-run, and status, reported separately from the settings registry.
 `internal/github/workflows.go` resolves default-branch source to an immutable
 commit and `internal/provenance/configuration.go` discovers publication and
@@ -148,7 +136,7 @@ the product's enablement scope. Verification belongs to `gh attestation verify`.
 Release recognition only detects `gh release create/upload` in shell text;
 release Actions require manual review pending evidence-driven adapter selection.
 
-Task 009 makes repository visibility explicit. Private/internal repositories
+Repository visibility is explicit. Private/internal repositories
 do not request public-only private vulnerability reporting; default enablement
 omits it, while an explicit selector yields not applicable. Secret-scanning
 enablement changes push protection only, as in the Bash extension; it never

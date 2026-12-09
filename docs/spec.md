@@ -1,23 +1,21 @@
-# Go port specification
+# gh-secure specification
 
 Status: approved target contract (maintainer decisions, 2026-10-23), with observed
 behavior distinguished from intentional corrections. Baseline:
 [`gh-secure`](../gh-secure) and [user documentation](../README.md)
 at commit `a04d1c144f5d1b63a8aa5cd7946e8ceafa709a2a` (script version `1.0.0`).
-Decision history, verification evidence and test ownership are recorded in
-the [task records](tasks/README.md).
 
 ## Scope
 
-Port the existing single-repository security enablement and status workflows to
-Go. Public repositories remain the primary audience. Preserve `gh secure` as the
+`gh-secure` provides single-repository security enablement and status
+workflows. Public repositories remain the primary audience. Preserve `gh secure` as the
 entry point and the existing feature names and flags.
 
 Not included: bulk/org-wide changes, ruleset creation or editing, custom security
 policies, Dependabot version-update configuration, advanced CodeQL workflow
 generation, creating a security policy file, a TUI, or new JSON/config-file APIs.
 
-### Task 008: workflow attestation enablement
+### Workflow attestation enablement
 
 Normal `gh secure` (without feature selectors), `gh secure --dry-run`, and
 `gh secure status` include a read-only workflow-source configuration check.
@@ -58,7 +56,7 @@ the existing settings outcomes; review findings are informational and do not
 change the exit status. Enablement guidance is printed only for missing
 findings. Ordinary execution never invokes Copilot.
 
-Task 008 is exclusively about enabling attestations, not verifying them. No
+Attestation support is exclusively about enabling attestations, not verifying them. No
 code may resolve published artifacts, query registries or Actions
 run history, retrieve existing attestation bundles, or verify signatures.
 Artifact verification belongs to `gh attestation verify`.
@@ -217,7 +215,7 @@ CodeQL default setup success means configuration was accepted, not that analysis
 completed; display `run_url` if returned.
 
 Validate endpoint-specific success/disabled/unavailable responses against current
-GitHub API documentation in the relevant implementation task. A blanket 404 or
+GitHub API documentation before changing endpoint handling. A blanket 404 or
 403 interpretation is not safe: lack of access and feature availability can
 overlap. Paginate rulesets before calculating active names/counts.
 
@@ -255,14 +253,14 @@ reporting link when appropriate, and the CodeQL run link if supplied.
 
 The shell checks GET `/community/profile` at the end to suggest adding a security
 policy when `.files.security.url` is absent. Keep that advisory read distinct from
-feature enablement. Task 003 verified that the public community-profile schema
-does not document a `files.security` field. Omission or null therefore means
+feature enablement. The public community-profile schema was verified not to
+document a `files.security` field. Omission or null therefore means
 **not assessed**, not a missing policy. Retain an explicit valid policy URL if
 one is supplied, but do not infer absence from this endpoint or add extra APIs
 implicitly. A failed advisory lookup must not assert that the policy is missing
 or obscure the primary result. Status does not request this enablement advisory.
 
-### Verified read semantics (task 003, 2026-10-26)
+### Verified read semantics (2026-10-26)
 
 The adapter follows the public REST contract conservatively:
 
@@ -285,7 +283,7 @@ endpoint, status, and actionable permission/availability/rate-limit context
 without echoing arbitrary response bodies or tokens.
 
 These are intentional limitations of the verified API evidence, not permission
-to guess disabled states. Tasks 004-005 must not plan writes from ambiguous
+to guess disabled states. Enablement must not plan writes from ambiguous
 404s. Any additional read proposed to establish missing-state evidence needs
 its own documented validation before it can affect enablement.
 
@@ -305,11 +303,11 @@ Public sources:
 - [Secret scanning prerequisites and availability](https://docs.github.com/en/code-security/secret-scanning/introduction-to-secret-scanning/about-secret-scanning)
 - [Authentication-related 404s and rate-limit failures](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api)
 
-### Verified mutation semantics (task 004, 2026-10-28)
+### Verified mutation semantics (2026-10-28)
 
-The internal mutation adapter follows these endpoint-specific contracts. Task
-005 wires them into CLI enablement behind permission preflight, confirmations,
-dry-run, and reporting.
+The internal mutation adapter follows these endpoint-specific contracts. CLI
+enablement uses them behind permission preflight, confirmations, dry-run, and
+reporting.
 
 | Mutation | Request and accepted response |
 | --- | --- |
@@ -345,7 +343,7 @@ could replay a request or change its method. Diagnostics retain method, endpoint
 status, and safe permission/availability/validation/rate-limit context without
 echoing arbitrary response content or credentials.
 
-Public sources verified for this task:
+Public sources verified:
 
 - [Update branch protection](https://docs.github.com/en/rest/branches/branch-protection#update-branch-protection)
 - [Enable private vulnerability reporting](https://docs.github.com/en/rest/repos/repos#enable-private-vulnerability-reporting-for-a-repository)
@@ -372,11 +370,10 @@ These are not compatibility requirements to reproduce shell accidents:
 | Missing values and repeated selections have shell parser quirks | Validate missing values and normalize/deduplicate before confirmation |
 | Prompt EOF/non-TTY and status argument combinations are not a clear contract | Use the explicit approved input and argument rules below |
 
-## Decisions required before implementation
+## Maintainer decisions
 
-All five gates were resolved with explicit maintainer approval in
-[task 001](tasks/001-confirm-behavior.md) on 2026-10-23. These decisions govern the
-Go port, not the still-shipping shell implementation.
+These decisions were approved by the maintainer on 2026-10-23 and govern the Go
+implementation, not the Bash script.
 
 ### 1. Exit codes
 
@@ -448,9 +445,9 @@ unresolved repository, failed metadata, or failed enablement permission prefligh
 Deduplicate normalized feature selections before confirmation and use canonical
 order for planning, execution, and reporting.
 
-### 5. Visibility-aware status and enablement (task 009, 2026-11-02)
+### 5. Visibility-aware status and enablement (2026-11-02)
 
-These decisions govern the Go port:
+These decisions govern the Go implementation:
 
 - Public-only checks use a distinct `not applicable` state on private/internal
   repositories. That state is shown, excluded from status totals, and does not
@@ -492,8 +489,8 @@ visible as unknown rather than being presented as unavailable.
 
 | Concern | Approved initial policy |
 | --- | --- |
-| Source-build minimum | Go 1.26.7; task 002 validates the minimum and current Go 1.27.1 in CI |
-| Dependency candidates | `cli/go-gh/v2` v2.17.0 and Cobra v1.10.2; task 002 verifies compilation and pins exact dependencies |
+| Source-build minimum | Go 1.26.7; CI validates the minimum and Go 1.27.4 |
+| Dependencies | `cli/go-gh/v2` v2.17.0 and Cobra v1.10.2, pinned in `go.mod` |
 | GitHub CLI | `gh` 2.101.0 minimum supported/tested baseline; older versions are not asserted broken but need install/auth/upgrade evidence before lowering the floor |
 | Host | github.com supported initially; retain host-aware routing and offline GHES fixtures, without promising GHES feature support |
 | OS/CPU | Linux, macOS, Windows, each on amd64 and arm64 |
@@ -503,10 +500,10 @@ visible as unknown rather than being presented as unavailable.
 The version floor is based on the verified dependency requirements below, not
 an assumption that the locally installed Go is the minimum. Users installing
 precompiled binaries do not need Go. Exact pins, toolchain setup, and action
-revisions belong to implementation tasks, not task 001.
+revisions live in `go.mod` and the workflows.
 
-Keep the Bash entry point and current installation path unchanged through tasks
-002-005. Task 006 must compile all six targets and record launch, isolated fresh
+Keep the Bash entry point and current installation path unchanged until the
+v2.0.0 cutover. The release must compile all six targets and record launch, isolated fresh
 installation, and shell-to-binary upgrade evidence before claiming support.
 Unavailable runtime coverage blocks release unless the maintainer explicitly
 approves reducing the matrix. Require all acceptance gates and usable rollback
@@ -515,7 +512,7 @@ retiring Bash each require separate explicit maintainer approval; this policy is
 not authorization to perform them. Live mutation tests still require a separately
 approved disposable repository.
 
-## Port acceptance gates
+## Acceptance gates
 
 - Every alias, flag, mode, selection order, and accepted/rejected combination has
   a command test tied to this specification.

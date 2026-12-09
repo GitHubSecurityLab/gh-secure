@@ -7,16 +7,12 @@ Thank you for your interest in contributing to this project! We welcome contribu
 1. Fork the repository and clone your fork locally.
 2. Ensure you have the [GitHub CLI](https://cli.github.com) (`gh`) installed and authenticated.
 3. The shipping extension is the root Bash script (`gh-secure`), which requires
-   no build step. The Go port has a separate development build described below.
+   no build step. The Go implementation has a separate development build described below.
 
-### Go port
+### Go development
 
-Before working on the Go port, read the [development guide](./docs/README.md),
-[specification](./docs/spec.md), and [architecture](./docs/architecture/README.md).
-Implementation prompts and their dependencies are tracked in
-[docs/tasks](./docs/tasks/README.md). Start with a ready task, resolve its decision
-gates, and record validation evidence before marking it complete. The Bash script
-remains the shipping extension until the port's acceptance and cutover gates pass.
+Before working on Go code, read the [specification](./docs/spec.md) and
+[architecture](./docs/architecture/README.md).
 
 #### Toolchain and dependencies
 
@@ -171,7 +167,7 @@ invocations. The observed explicit 404 messages `Branch not protected` and
 `Vulnerability alerts are disabled.` establish disabled legacy protection and
 Dependabot alerts respectively. Ambiguous 403/404s remain unknown rather than
 being presented as disabled; see the
-[verified read semantics](./docs/spec.md#verified-read-semantics-task-003-2026-10-26).
+[verified read semantics](./docs/spec.md#verified-read-semantics-2026-10-26).
 Not-applicable checks appear individually but are excluded from totals. Public
 summary example: `Summary (6 checks): 1 enabled, 4 disabled, 1 unknown, 0 unsupported`.
 The final incomplete-inspection diagnostic names unresolved checks or rulesets;
@@ -187,7 +183,7 @@ settings, preserve independent Dependabot outcomes, and retain optional CodeQL
 run links without claiming analysis has completed. Unknown/unsupported
 inspections cannot become writes, and mutation redirects and automatic retries
 are not allowed. See the
-[verified mutation semantics](./docs/spec.md#verified-mutation-semantics-task-004-2026-10-28).
+[verified mutation semantics](./docs/spec.md#verified-mutation-semantics-2026-10-28).
 Private/internal defaults omit public-only vulnerability reporting; explicit
 selection reports not applicable. Secret Protection entitlement is not inferred
 from disabled metadata or ambiguous API errors. Secret scanning enablement
@@ -196,7 +192,8 @@ enforced security configurations are reported as policy-managed; they are not
 changed through repository-level mutations. On non-public or unknown-visibility
 repositories, an ambiguous security-configuration lookup blocks writes; an
 unknown per-feature policy blocks that feature's write. See
-[task 009](./docs/tasks/009-visibility-aware-ux.md).
+the
+[specification](./docs/spec.md#5-visibility-aware-status-and-enablement-2026-11-02).
 Status rejects feature selectors and enablement-only flags on either side of
 `status`.
 
@@ -208,8 +205,8 @@ as an ordinary test.
 
 #### Release preparation
 
-The root Bash script remains the shipping extension. Task 006's release workflow
-builds draft releases only when a `v*` tag is pushed; creating a tag or publishing
+The root Bash script remains the shipping extension for 1.x releases. The release
+workflow builds draft releases only when a `v*` tag is pushed; creating a tag or publishing
 a candidate/stable release still requires explicit maintainer approval. Do not
 retire the Bash script or run live mutation smoke tests without their separate
 approvals. See the [release and rollback guide](./docs/release.md) for the
@@ -218,9 +215,8 @@ commands.
 
 #### Provenance development
 
-The workflow-source check and opt-in local enablement assistance are documented in
-[task 008](./docs/tasks/008-artifact-provenance.md) and the
-[specification](./docs/spec.md#task-008-workflow-attestation-enablement).
+The workflow-source check and opt-in local enablement assistance are documented in the
+[specification](./docs/spec.md#workflow-attestation-enablement).
 Static default-branch configuration analysis lives in
 `internal/provenance/configuration.go` and `internal/github/workflows.go`.
 It must not query run history or report artifact-level verification.
