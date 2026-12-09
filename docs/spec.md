@@ -329,6 +329,8 @@ active rulesets require separate explicit overlap approval. No operation edits
 rulesets. Each Dependabot setting retains its own outcome, and a failure or
 unknown state does not prevent applying the other known-disabled setting.
 Cancellation stops further writes and preserves accepted sub-operation outcomes.
+Cancellation during the final write keeps an accepted write applied and still
+reports the run as interrupted.
 
 Applied means the request was accepted, not that downstream work completed.
 Unexpected success statuses, malformed required responses, HTTP failures, and

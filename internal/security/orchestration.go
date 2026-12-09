@@ -180,7 +180,8 @@ type EnablementResult struct {
 	Features []FeatureResult
 	// NotAttempted lists selected features skipped after cancellation.
 	NotAttempted []Feature
-	// Interrupted records why evaluation stopped before every feature was reached.
+	// Interrupted records cancellation or why evaluation stopped early; it is
+	// also set when cancellation arrives during the final write.
 	Interrupted error
 }
 
@@ -194,12 +195,19 @@ func (r EnablementResult) Err() error {
 		}
 	}
 	if r.Interrupted != nil {
-		problems = append(problems, fmt.Errorf("interrupted with %d feature(s) not attempted: %w", len(r.NotAttempted), r.Interrupted))
+		problems = append(problems, r.interruption())
 	}
 	if len(problems) == 0 {
 		return nil
 	}
 	return fmt.Errorf("security enablement incomplete: %w", errors.Join(problems...))
+}
+
+func (r EnablementResult) interruption() error {
+	if len(r.NotAttempted) == 0 {
+		return fmt.Errorf("interrupted after every feature was attempted: %w", r.Interrupted)
+	}
+	return fmt.Errorf("interrupted with %d feature(s) not attempted: %w", len(r.NotAttempted), r.Interrupted)
 }
 
 // ApplyPlans executes approved plans sequentially in canonical order. Declined
@@ -251,6 +259,11 @@ func executePlans(ctx context.Context, plans []FeaturePlan, decisions []Decision
 			feature = execute(plan, ApplyOptions{AllowRulesetOverlap: decision.AllowRulesetOverlap})
 		}
 		result.Features = append(result.Features, feature)
+	}
+	// Cancellation during the final write has no next iteration to observe it.
+	// An accepted write stays applied; the run is still reported as interrupted.
+	if err := ctx.Err(); err != nil && result.Interrupted == nil {
+		result.Interrupted = err
 	}
 	return result
 }

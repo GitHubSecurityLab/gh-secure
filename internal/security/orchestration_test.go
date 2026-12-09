@@ -308,6 +308,23 @@ func TestApplyPlansStopsOnCancellation(t *testing.T) {
 	}
 }
 
+// TestApplyPlansReportsCancellationDuringFinalWrite keeps the accepted final
+// write applied while reporting the run as interrupted.
+func TestApplyPlansReportsCancellationDuringFinalWrite(t *testing.T) {
+	plans, err := PlanFeatures(enablementReport(map[CheckID]State{PushProtection: Disabled}), []Feature{SecretScanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	writer := &finalWriteCanceler{final: PushProtection, cancel: cancel}
+	result := ApplyPlans(ctx, writer, plans, []Decision{{}})
+	if !slices.Equal(outcomes(result), []Outcome{OutcomeApplied}) || len(result.NotAttempted) != 0 ||
+		!errors.Is(result.Err(), context.Canceled) {
+		t.Fatalf("outcomes=%v notAttempted=%v err=%v", outcomes(result), result.NotAttempted, result.Err())
+	}
+}
+
 // TestApplyPlansRejectsMismatchedDecisions checks a wiring error cannot apply anything.
 func TestApplyPlansRejectsMismatchedDecisions(t *testing.T) {
 	writer := &recordingWriter{}
