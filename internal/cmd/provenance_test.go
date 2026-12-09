@@ -240,6 +240,22 @@ func TestAdoptedConfigurationSkipsAssistance(t *testing.T) {
 	}
 }
 
+func TestReviewFindingsAreInformational(t *testing.T) {
+	var output bytes.Buffer
+	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
+		"o/r", strings.Repeat("a", 40), nil,
+		[]provenance.ConfigurationFinding{{State: provenance.StateReview}})
+	if err != nil || strings.Contains(output.String(), "Guidance:") || !strings.Contains(output.String(), "informational") {
+		t.Fatalf("output %s error %v", output.String(), err)
+	}
+	err = handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
+		"o/r", strings.Repeat("a", 40), nil,
+		[]provenance.ConfigurationFinding{{State: provenance.StateReview}, {State: provenance.StateMissing}})
+	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "GitHub Copilot via the Copilot CLI") {
+		t.Fatalf("output %s error %v", output.String(), err)
+	}
+}
+
 func TestDryRunDoesNotInvokeAssistance(t *testing.T) {
 	var output bytes.Buffer
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Assist: true, DryRun: true},

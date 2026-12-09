@@ -45,7 +45,7 @@ func provenanceCommand(version string, repo *string, deps Dependencies) *cobra.C
 				return invalidInvocation(errors.New("assist requires --workflow .github/workflows/file.yml and --job job-id"))
 			}
 			if assist && !options.Consent && !options.DryRun {
-				return invalidInvocation(errors.New("assist requires --consent: workflow content will be sent to local Copilot using your account allowance"))
+				return invalidInvocation(errors.New("assist requires --consent: the full selected workflow file is sent to GitHub Copilot via the Copilot CLI and uses your Copilot allowance"))
 			}
 			if deps.Provenance == nil {
 				return errors.New("provenance execution handler is unavailable")
@@ -64,7 +64,7 @@ func provenanceCommand(version string, repo *string, deps Dependencies) *cobra.C
 	}
 	assist.Flags().StringVar(&options.Workflow, "workflow", "", "Workflow path to extend")
 	assist.Flags().StringVar(&options.Job, "job", "", "Publishing job ID")
-	assist.Flags().BoolVar(&options.Consent, "consent", false, "Consent to sending workflow source to Copilot and consuming your allowance")
+	assist.Flags().BoolVar(&options.Consent, "consent", false, "Consent to sending the full selected workflow file to GitHub Copilot via the Copilot CLI, using your Copilot allowance")
 	parent.AddCommand(assist)
 	return parent
 }
@@ -100,19 +100,26 @@ func NewProvenanceHandler(
 	}
 }
 
+// errMissingProvenance reports recognized publishers without provenance.
+// Review findings alone are informational and do not fail the check.
+var errMissingProvenance = errors.New("workflow attestation configuration is missing for recognized publishers")
+
 func handleWorkflowSources(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo, sha string, sources map[string][]byte, findings []provenance.ConfigurationFinding) error {
-	text, issue := provenance.RenderConfiguration(findings, sha)
+	text, missing := provenance.RenderConfiguration(findings, sha)
 	if _, err := fmt.Fprint(streams.Out, text); err != nil {
 		return err
 	}
-	if !issue {
+	if len(findings) == 0 || provenance.Adopted(findings) {
 		// Adoption anywhere means no enablement work, including no model invocation.
 		return nil
 	}
 	if options.Assist && !options.DryRun {
 		return suggestWorkflowPatch(ctx, streams, options, repo, sha, sources)
 	}
-	return errors.New("workflow attestation configuration is missing or requires review")
+	if missing {
+		return errMissingProvenance
+	}
+	return nil
 }
 
 func suggestWorkflowPatch(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo, sha string, sources map[string][]byte) error {

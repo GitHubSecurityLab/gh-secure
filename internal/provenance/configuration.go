@@ -279,20 +279,38 @@ func nonPublishingAction(uses string) bool {
 	return false
 }
 
+// RenderConfiguration reports whether any recognized publisher is missing
+// provenance. Review findings are informational and do not count.
 func RenderConfiguration(findings []ConfigurationFinding, sha string) (string, bool) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "\nWorkflow provenance attestation adoption (default branch at %s)\n", sha)
 	out.WriteString("Static source inspection only; no Actions runs or registries queried, no artifact signatures verified. Other branches and historical releases are outside coverage.\n")
-	issue := false
+	states := make(map[string]int)
 	for _, f := range findings {
 		fmt.Fprintf(&out, "  %s %s job %s [%s]: %s\n", f.State, f.Workflow, f.Job, f.Publisher, f.Detail)
-		issue = issue || f.State != StateAdopted
+		states[f.State]++
 	}
 	if len(findings) == 0 {
 		out.WriteString("  No recognized distribution publishers found; this is not proof that this repository publishes nothing.\n")
 	}
-	if issue {
-		out.WriteString("Guidance: add build provenance to distributed packages/images/release files using actions/attest or publisher-native provenance with appropriately scoped permissions. Inspect scripts/reusable workflows manually. Local Copilot assistance requires gh secure provenance assist --workflow PATH --job ID --consent. To verify an attested artifact, use gh attestation verify.\n")
+	if states[StateReview] > 0 {
+		out.WriteString("Review findings are informational: inspect the listed scripts, actions and reusable workflows manually.\n")
 	}
-	return out.String(), issue
+	missing := states[StateMissing] > 0
+	if missing {
+		out.WriteString("Guidance: add provenance for each missing publisher with actions/attest or publisher-native provenance and job-scoped id-token/attestations permissions. " +
+			"For a supported Docker publishing job, gh secure provenance assist --workflow PATH --job ID --consent sends the full selected workflow file to GitHub Copilot via the Copilot CLI and prints a patch for you to review. " +
+			"To verify an attested artifact, use gh attestation verify.\n")
+	}
+	return out.String(), missing
+}
+
+// Adopted reports whether the findings record provenance adoption.
+func Adopted(findings []ConfigurationFinding) bool {
+	for _, f := range findings {
+		if f.State == StateAdopted {
+			return true
+		}
+	}
+	return false
 }

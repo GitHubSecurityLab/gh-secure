@@ -41,9 +41,11 @@ Without adoption evidence, report missing identifiable attestation paths for
 recognized publishers separately from unresolved scripts/actions/reusable workflows.
 Publisher-native provenance may exist and is not ruled out. Unknown scripts
 must not be treated as evidence that no publishing occurs. No recognized
-publishers is a scoped observation, not an artifact-free assurance. Missing or
-review findings, unavailable source, and parse failures cause exit 1 without
-changing the existing settings outcomes; ordinary execution never invokes AI.
+publishers is a scoped observation, not an artifact-free assurance. Missing
+findings, unavailable source, and parse failures cause exit 1 without changing
+the existing settings outcomes; review findings are informational and do not
+change the exit status. Enablement guidance is printed only for missing
+findings. Ordinary execution never invokes AI.
 
 The maintainer clarified that task 008 is exclusively about enabling
 attestations, not verifying them. This supersedes the earlier deeper-inspection
@@ -66,14 +68,14 @@ when `push` is literally true or an `outputs` entry exports to a registry
 
 The separate configuration report does not change the six settings-check
 totals, five enablement groups, explicit feature-selector behavior or Bash
-shipping. Exit 0 means adoption was recognized or no publishers were recognized
-in the inspected source; the latter is not proof of no publishing.
-Missing/review findings, operational errors and cancellation exit 1.
+shipping. Exit 0 means adoption was recognized, no publishers were recognized,
+or only review findings remain in the inspected source; none of these is proof
+of no publishing. Missing findings, operational errors and cancellation exit 1.
 Invalid invocations exit 2.
 
 `gh secure provenance assist --workflow PATH --job ID --consent` explicitly
-consents to sending workflow/evidence text to local Copilot using the user's
-account allowance. Existing adoption anywhere skips assistance entirely.
+consents to sending the full selected workflow file to GitHub Copilot via the
+Copilot CLI, using the user's Copilot allowance. Existing adoption anywhere skips assistance entirely.
 Otherwise it requires a clean matching checkout at the inspected default-branch
 revision. Copilot runs with no tools outside the checkout and proposes text;
 its isolated `COPILOT_HOME` disables all hooks and IDE auto-connect, and excludes

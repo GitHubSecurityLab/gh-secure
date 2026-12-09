@@ -228,9 +228,10 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 			if len(findings) != 1 || findings[0].State != tt.state {
 				t.Fatalf("findings %+v, want state %s", findings, tt.state)
 			}
-			text, issue := RenderConfiguration(findings, strings.Repeat("a", 40))
-			if issue != (tt.state != "adopted") || !strings.Contains(text, "no artifact signatures verified") {
-				t.Fatalf("issue %v: %s", issue, text)
+			text, missing := RenderConfiguration(findings, strings.Repeat("a", 40))
+			if missing != (tt.state == StateMissing) || !strings.Contains(text, "no artifact signatures verified") ||
+				strings.Contains(text, "Guidance:") != missing {
+				t.Fatalf("missing %v: %s", missing, text)
 			}
 		})
 	}
