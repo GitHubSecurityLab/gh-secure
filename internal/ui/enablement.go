@@ -157,7 +157,8 @@ func plannedAction(operation security.OperationResult) string {
 // links. A nil policy means the advisory lookup was skipped.
 func (s Streams) RenderEnablement(result security.EnablementResult, policy *security.Policy) error {
 	var text strings.Builder
-	if s.TerminalOutput {
+	switch {
+	case s.TerminalOutput:
 		text.WriteByte('\n')
 		title := "Enablement Summary"
 		if result.DryRun {
@@ -169,9 +170,9 @@ func (s Streams) RenderEnablement(result security.EnablementResult, policy *secu
 			fmt.Fprintln(&text, s.style(yellow, "🔍 No changes were made."))
 		}
 		s.renderOutcomeGroups(&text, result)
-	} else if result.DryRun {
+	case result.DryRun:
 		fmt.Fprintf(&text, "Dry-run summary for %s (no changes were made)\n", result.Repository.Target)
-	} else {
+	default:
 		fmt.Fprintf(&text, "Enablement summary for %s\n", result.Repository.Target)
 	}
 	totals := make(map[security.Outcome]int)
@@ -200,13 +201,14 @@ func (s Streams) RenderEnablement(result security.EnablementResult, policy *secu
 	if result.Interrupted != nil {
 		fmt.Fprintf(&text, "Interrupted: %v\n", result.Interrupted)
 	}
-	if s.TerminalOutput {
+	switch {
+	case s.TerminalOutput:
 		fmt.Fprintf(&text, "\n%s\n", s.style(bold, "Next Steps"))
-	} else if totals[security.OutcomeManaged] == 0 && totals[security.OutcomeNotApplicable] == 0 {
+	case totals[security.OutcomeManaged] == 0 && totals[security.OutcomeNotApplicable] == 0:
 		fmt.Fprintf(&text, "\nTotals: %d applied, %d already enabled, %d planned, %d declined, %d partial, %d failed, %d not attempted\n",
 			totals[security.OutcomeApplied], totals[security.OutcomeAlreadyEnabled], totals[security.OutcomePlanned],
 			totals[security.OutcomeDeclined], totals[security.OutcomePartial], totals[security.OutcomeFailed], len(result.NotAttempted))
-	} else {
+	default:
 		fmt.Fprintf(&text, "\nTotals: %d applied, %d already enabled, %d planned, %d declined, %d managed by policy, %d not applicable, %d partial, %d failed, %d not attempted\n",
 			totals[security.OutcomeApplied], totals[security.OutcomeAlreadyEnabled], totals[security.OutcomePlanned],
 			totals[security.OutcomeDeclined], totals[security.OutcomeManaged], totals[security.OutcomeNotApplicable],
@@ -223,11 +225,12 @@ func (s Streams) RenderEnablement(result security.EnablementResult, policy *secu
 		s.followUp(&text, "Private reporting", baseURL+"/security/advisories/new")
 	}
 	if policy != nil {
-		if policy.State == security.Enabled {
+		switch {
+		case policy.State == security.Enabled:
 			s.followUp(&text, "Security policy", policy.URL)
-		} else if s.TerminalOutput {
+		case s.TerminalOutput:
 			fmt.Fprintf(&text, "  %s Security policy advisory: %s\n", s.style(yellow, "⚠"), policy.Detail)
-		} else {
+		default:
 			fmt.Fprintf(&text, "Security policy advisory: %s\n", policy.Detail)
 		}
 	}

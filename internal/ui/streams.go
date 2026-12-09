@@ -34,7 +34,9 @@ func SystemStreams() Streams {
 	terminalOutput, richErrors := terminal.IsTerminalOutput(), term.IsTerminal(os.Stderr)
 	width := 0
 	if terminalOutput || richErrors {
-		width, _, _ = terminal.Size()
+		if terminalWidth, _, err := terminal.Size(); err == nil {
+			width = terminalWidth
+		}
 	}
 	_, noColorSet := os.LookupEnv("NO_COLOR")
 	noColor := noColorSet || term.IsColorDisabled()
