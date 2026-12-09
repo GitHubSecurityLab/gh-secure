@@ -98,7 +98,9 @@ Go module updates after a seven-day cooldown.
 
 #### Pre-push gate and pre-PR review
 
-Run `make hooks` once per clone. It sets repository-local `core.hooksPath` to
+The tracked hooks are a contributor-only local convenience; end users do not
+need them, and they are excluded from release archives. Run `make hooks`
+once per contributor clone. It sets repository-local `core.hooksPath` to
 `.githooks` (shared by linked worktrees) and refuses to replace a different
 configured hooks directory (including an explicitly empty value) or hide any
 existing executable default hook. Sample hooks are ignored. Integrate

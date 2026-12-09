@@ -25,6 +25,48 @@ is Go 1.26.7. The supported GitHub CLI baseline is `gh` 2.101.0; initial host
 support is github.com. GHES routing is retained, but GHES feature support is not
 promised.
 
+## Release runbook
+
+The release workflow is a build-and-stage step, not authorization to publish or
+cut over. Follow this sequence for each release:
+
+1. **Pass the gates.** Start from an up-to-date `main` commit with a clean
+   checkout. Run `make check`, `make test-race`, `make vet`, and `make vulncheck`;
+   confirm the approved OS/CPU matrix and the task 006 install, upgrade, and
+   rollback evidence. Resolve the release workflow's pinned Go toolchain against
+   the current security scan before tagging; the currently configured Go
+   1.27.3 has a known standard-library finding noted below.
+2. **Choose and record the version.** Candidate tags use
+   `v2.0.0-rc.N` (increment `N` for each candidate); the planned first stable Go
+   release is `v2.0.0`, as recorded in the specification. The tag is injected
+   into each executable's `--version` output. Do not reuse or move a tag.
+3. **Build and verify.** The tag workflow runs the pinned
+   `cli/gh-extension-precompile` action and `scripts/build-release.sh`; the
+   latter produces six CGO-disabled binaries under `dist/` named
+   `gh-secure_{tag}_{os}-{arch}` (Windows adds `.exe`). Before publishing,
+   confirm that the draft contains all six expected binary assets (separate
+   from GitHub-generated source archives) and launch each target binary to
+   confirm its version. A local build can check
+   naming and the native executable without creating a tag or release; it does
+   not replace cross-platform runtime or uploaded-asset verification.
+4. **Publish only with approval.** Pushing a `v*` tag creates a draft release.
+   A maintainer must review the draft assets and explicitly approve publishing
+   that release. Re-running a tag workflow can replace existing assets, so do
+   not rerun it against an existing release without explicit approval.
+5. **Cut over separately.** Publishing the approved stable `v2.0.0` release
+   makes the compiled extension available to `gh extension install` and
+   `upgrade`, changing the installed implementation from Bash to Go. Do this
+   only after all release and isolated migration/rollback checks pass. Keep the
+   root Bash script and its rollback commit available; retiring the script is a
+   separate maintainer decision and approval, not an automatic consequence of
+   publishing a release.
+
+The tracked `.githooks` scripts and `make hooks` target are contributor-only
+local development checks. They are not required by users and are not included
+in release archives or the six binary release assets; `.githooks/**` is marked
+`export-ignore` in `.gitattributes`, and the release build script emits only
+the Go executables. CI may still test the contributor hook behavior.
+
 ## Build and verification
 
 From the repository root:

@@ -84,6 +84,10 @@ gh secure status                           # Check current feature status
 gh secure status --repo owner/repo         # Check status of specific repo
 ```
 
+The Go development build presents status and enablement plans in
+plain-text tables. It adds color only when standard output is a terminal and
+`NO_COLOR` is unset; redirected and piped output remains uncolored.
+
 ### Enable workflow attestations (Go development binary)
 
 Normal Go `gh secure` and `gh secure status` invocations now inspect the

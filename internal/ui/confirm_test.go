@@ -121,20 +121,27 @@ func TestRenderPlan(t *testing.T) {
 	if err := (Streams{Out: &out}).RenderPlan(plans, true); err != nil {
 		t.Fatal(err)
 	}
-	want := "Dry run: settings are inspected, but no changes will be made.\n" +
-		"Security enablement plan for github.com/owner/repo (default branch \"main\")\n" +
-		"\nbranch-protection\n" +
-		"  Blocks force pushes and deletions and requires a reviewed pull request before changes reach the default branch.\n" +
-		"  Docs: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches\n" +
-		"  Legacy branch protection             disabled     will enable if approved\n" +
-		"  Active rulesets: 1 (\"policy\"); not proof of default-branch protection\n" +
-		"  Adding legacy protection requires separate approval, even with --yes.\n" +
-		"\ndependabot\n" +
-		"  Alerts on dependencies with known vulnerabilities and opens pull requests that update them. Version updates are not configured.\n" +
-		"  Docs: https://docs.github.com/en/code-security/getting-started/dependabot-quickstart-guide\n" +
-		"  Dependabot alerts                    unknown      cannot enable: cannot enable setting with unknown inspection: HTTP 404\n" +
-		"  Dependabot security updates          enabled      no change needed\n\n"
-	if out.String() != want {
-		t.Errorf("plan:\n%s\nwant:\n%s", out.String(), want)
+	for _, text := range []string{
+		"Dry run: settings are inspected, but no changes will be made.",
+		"Security enablement plan for github.com/owner/repo (default branch \"main\")",
+		"Setting", "State", "Planned action",
+		"Legacy branch protection  disabled  will enable if approved",
+		"Dependabot alerts            unknown  cannot enable: cannot enable setting with unknown inspection: HTTP 404",
+		"Dependabot security updates  enabled  no change needed",
+		"Active rulesets: 1 (\"policy\"); not proof of default-branch protection",
+		"Adding legacy protection requires separate approval, even with --yes.",
+	} {
+		if !strings.Contains(out.String(), text) {
+			t.Errorf("plan missing %q in:\n%s", text, out.String())
+		}
+	}
+	var colored bytes.Buffer
+	if err := (Streams{Out: &colored, TerminalOutput: true, ColorEnabled: true}).RenderPlan(plans, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"\x1b[33mdisabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[31mcannot enable"} {
+		if !strings.Contains(colored.String(), text) {
+			t.Errorf("colored plan missing %q in:\n%q", text, colored.String())
+		}
 	}
 }

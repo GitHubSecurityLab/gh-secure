@@ -25,16 +25,27 @@ func (s Streams) RenderStatus(report security.StatusReport) error {
 		fmt.Fprintf(&text, "Secret scanning: %s\n", statusMetadata(report.Repository.SecretScanning))
 	}
 	text.WriteString("\n")
+
+	rows := [][]string{{"Check", "State"}}
 	for _, check := range report.Checks {
 		if !check.Inspection.State.Valid() {
 			return fmt.Errorf("invalid inspection state for %s", check.ID)
 		}
-		fmt.Fprintf(&text, "  %-36s %s\n", check.Label, check.Inspection.State)
+		state := string(check.Inspection.State)
+		if s.ColorEnabled {
+			state = stateColor(state)
+		}
+		rows = append(rows, []string{check.Label, state})
+	}
+	if err := writeTable(&text, rows); err != nil {
+		return fmt.Errorf("render status table: %w", err)
+	}
+	for _, check := range report.Checks {
 		if check.Inspection.Detail != "" {
-			fmt.Fprintf(&text, "    %s\n", check.Inspection.Detail)
+			fmt.Fprintf(&text, "  %s: %s\n", check.Label, check.Inspection.Detail)
 		}
 		if check.ID == security.LegacyProtection {
-			fmt.Fprintf(&text, "    Active rulesets: %s\n", rulesetsSummary(report.Rulesets))
+			fmt.Fprintf(&text, "  Active rulesets: %s\n", rulesetsSummary(report.Rulesets))
 		}
 	}
 	complete := len(report.Checks) == 6

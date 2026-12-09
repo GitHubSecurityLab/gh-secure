@@ -123,3 +123,79 @@ func TestRulesetsSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderStatusTablePlainWhenPiped(t *testing.T) {
+	var out bytes.Buffer
+	report := security.StatusReport{Checks: []security.Check{
+		{ID: security.LegacyProtection, Label: "Legacy branch protection", Inspection: security.Inspection{State: security.Enabled}},
+		{ID: security.PushProtection, Label: "Secret scanning push protection", Inspection: security.Inspection{State: security.Unknown}},
+	}}
+	if err := (Streams{Out: &out}).RenderStatus(report); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"Check", "State", "Legacy branch protection", "enabled", "Secret scanning push protection", "unknown"} {
+		if !strings.Contains(out.String(), text) {
+			t.Errorf("plain status table missing %q in:\n%s", text, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "\x1b[") {
+		t.Fatalf("piped output contains ANSI color: %q", out.String())
+	}
+}
+
+func TestRenderStatusTableColorsStatesWhenEnabled(t *testing.T) {
+	var out bytes.Buffer
+	report := security.StatusReport{Checks: []security.Check{
+		{ID: security.LegacyProtection, Label: "Legacy branch protection", Inspection: security.Inspection{State: security.Enabled}},
+		{ID: security.PushProtection, Label: "Secret scanning push protection", Inspection: security.Inspection{State: security.Unknown}},
+		{ID: security.DependabotAlerts, Label: "Dependabot alerts", Inspection: security.Inspection{State: security.Disabled}},
+	}}
+	streams := Streams{Out: &out, TerminalOutput: true, ColorEnabled: true}
+	if err := streams.RenderStatus(report); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"\x1b[32menabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[33mdisabled\x1b[0m"} {
+		if !strings.Contains(out.String(), text) {
+			t.Errorf("colored status table missing %q in:\n%q", text, out.String())
+		}
+	}
+	plain := strings.NewReplacer("\x1b[32m", "", "\x1b[35m", "", "\x1b[33m", "", "\x1b[0m", "").Replace(out.String())
+	tableStart := strings.Index(plain, "\nCheck")
+	if tableStart < 0 {
+		t.Fatalf("status table missing from colored output:\n%s", plain)
+	}
+	lines := strings.Split(plain[tableStart+1:], "\n")
+	var stateColumns []int
+	for _, line := range lines[1:] {
+		for _, state := range []string{"enabled", "unknown", "disabled"} {
+			if strings.HasSuffix(line, state) {
+				stateColumns = append(stateColumns, strings.Index(line, state))
+			}
+		}
+	}
+	if len(stateColumns) != 3 || stateColumns[0] != stateColumns[1] || stateColumns[0] != stateColumns[2] {
+		t.Errorf("status values are not aligned in colored output: columns=%v\n%s", stateColumns, plain)
+	}
+}
+
+func TestOutputColorRequiresTerminalAndUnsetNoColor(t *testing.T) {
+	tests := []struct {
+		name           string
+		terminalOutput bool
+		noColorSet     bool
+		colorSupported bool
+		want           bool
+	}{
+		{name: "terminal color", terminalOutput: true, colorSupported: true, want: true},
+		{name: "piped output", colorSupported: true},
+		{name: "NO_COLOR", terminalOutput: true, noColorSet: true, colorSupported: true},
+		{name: "unsupported terminal color", terminalOutput: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := outputColorEnabled(test.terminalOutput, test.noColorSet, test.colorSupported); got != test.want {
+				t.Errorf("outputColorEnabled()=%t, want %t", got, test.want)
+			}
+		})
+	}
+}

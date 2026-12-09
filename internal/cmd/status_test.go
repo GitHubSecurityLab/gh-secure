@@ -41,7 +41,7 @@ func TestStatusCommandReadOnly(t *testing.T) {
 		{"enabled", 0, "Summary (6 checks): 6 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "Active rulesets: 1", ""},
 		{"disabled", 0, "Summary (6 checks): 2 enabled, 4 disabled, 0 unknown, 0 unsupported", 7, "disabled", ""},
 		{"mixed unknown", 1, "Summary (6 checks): 1 enabled, 4 disabled, 1 unknown, 0 unsupported", 7, "unknown", "security inspection incomplete: Legacy branch protection: unknown"},
-		{"protection disabled", 0, "Summary (6 checks): 5 enabled, 1 disabled, 0 unknown, 0 unsupported", 7, "Legacy branch protection             disabled", ""},
+		{"protection disabled", 0, "Summary (6 checks): 5 enabled, 1 disabled, 0 unknown, 0 unsupported", 7, "Legacy branch protection         disabled", ""},
 		{"alerts disabled", 0, "Summary (6 checks): 5 enabled, 1 disabled, 0 unknown, 0 unsupported", 7, "disabled", ""},
 		{"alerts ambiguous", 1, "Summary (6 checks): 5 enabled, 0 disabled, 1 unknown, 0 unsupported", 7, "unknown", "security inspection incomplete: Dependabot alerts: unknown"},
 		{"private", 0, "Summary (5 applicable checks): 5 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "not applicable", ""},

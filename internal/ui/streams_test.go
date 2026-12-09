@@ -21,6 +21,9 @@ func TestSystemStreamsDoNotInferInputCapabilityFromForcedOutput(t *testing.T) {
 		if streams.CanPrompt {
 			t.Fatal("forced terminal output enabled prompting with piped input")
 		}
+		if streams.ColorEnabled && !streams.TerminalOutput {
+			t.Fatal("piped output enabled color")
+		}
 		return
 	}
 

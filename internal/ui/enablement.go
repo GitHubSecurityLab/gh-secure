@@ -73,12 +73,21 @@ func (s Streams) RenderPlan(plans []security.FeaturePlan, dryRun bool) error {
 		for _, operation := range plan.Preview(security.ApplyOptions{AllowRulesetOverlap: true}).Operations {
 			planned[operation.ID] = operation
 		}
+		rows := [][]string{{"Setting", "State", "Planned action"}}
 		for _, check := range plan.Checks() {
 			action := plannedAction(planned[check.ID])
 			if check.Inspection.ManagedBy != "" || check.Inspection.State == security.NotApplicable {
 				action = check.Inspection.Detail
 			}
-			fmt.Fprintf(&text, "  %-36s %-12s %s\n", check.ID.Label(), check.Inspection.State, action)
+			state := string(check.Inspection.State)
+			if s.ColorEnabled {
+				state = stateColor(state)
+				action = actionColor(action)
+			}
+			rows = append(rows, []string{check.ID.Label(), state, action})
+		}
+		if err := writeTable(&text, rows); err != nil {
+			return fmt.Errorf("render %s plan table: %w", plan.Feature(), err)
 		}
 		if plan.Feature() == security.BranchProtection {
 			fmt.Fprintf(&text, "  Active rulesets: %s\n", rulesetsSummary(plan.Rulesets()))

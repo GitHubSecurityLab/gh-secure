@@ -131,6 +131,9 @@ contract rejects these combinations; see the decisions below.
 - Terminal output has feature explanations, enabled/disabled indications,
   summaries, and follow-up security links. Preserve information and meaning, not
   exact banners, colors, Unicode glyphs, or line wrapping.
+  The Go implementation renders status checks and enablement plans as
+  plain-text tables. Color is presentation-only: use it only for terminal output
+  when `NO_COLOR` is unset, and keep piped output readable without ANSI escapes.
 
 ## Feature and API inventory
 
