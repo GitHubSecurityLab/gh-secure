@@ -265,3 +265,14 @@ func TestDryRunDoesNotInvokeAssistance(t *testing.T) {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
+
+func TestPatchPreviewEscapesTerminalControls(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := printPatch(ui.Streams{Out: &out, ErrOut: &errOut}, "+      - name: \x1b]52;c;ZXZpbA==\x07\n"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(out.String(), "\x1b\x07") || !strings.Contains(out.String(), `\x1b]52;c;ZXZpbA==\x07`) ||
+		!strings.Contains(errOut.String(), "cannot be applied verbatim") {
+		t.Fatalf("out %q err %q", out.String(), errOut.String())
+	}
+}

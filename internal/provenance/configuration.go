@@ -110,13 +110,13 @@ func CheckWorkflowSources(sources map[string][]byte) ([]ConfigurationFinding, er
 func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error) {
 	var w workflow
 	if err := yaml.Unmarshal(data, &w); err != nil {
-		return nil, fmt.Errorf("%s: unsupported workflow YAML", file)
+		return nil, fmt.Errorf("%s: unsupported workflow YAML", displayField(file))
 	}
 	if adopted, ok := workflowAdoption(w, file); ok {
 		return []ConfigurationFinding{adopted}, nil
 	}
 	if len(w.Jobs) == 0 {
-		return nil, fmt.Errorf("%s: workflow has no supported jobs", file)
+		return nil, fmt.Errorf("%s: workflow has no supported jobs", displayField(file))
 	}
 	var findings []ConfigurationFinding
 	for _, key := range sortedJobs(w) {
@@ -283,11 +283,12 @@ func nonPublishingAction(uses string) bool {
 // provenance. Review findings are informational and do not count.
 func RenderConfiguration(findings []ConfigurationFinding, sha string) (string, bool) {
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nWorkflow provenance attestation adoption (default branch at %s)\n", sha)
+	fmt.Fprintf(&out, "\nWorkflow provenance attestation adoption (default branch at %s)\n", displayField(sha))
 	out.WriteString("Static source inspection only; no Actions runs or registries queried, no artifact signatures verified. Other branches and historical releases are outside coverage.\n")
 	states := make(map[string]int)
 	for _, f := range findings {
-		fmt.Fprintf(&out, "  %s %s job %s [%s]: %s\n", f.State, f.Workflow, f.Job, f.Publisher, f.Detail)
+		fmt.Fprintf(&out, "  %s %s job %s [%s]: %s\n", displayField(f.State), displayField(f.Workflow),
+			displayField(f.Job), displayField(f.Publisher), displayField(f.Detail))
 		states[f.State]++
 	}
 	if len(findings) == 0 {

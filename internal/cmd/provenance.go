@@ -142,7 +142,17 @@ func suggestWorkflowPatch(ctx context.Context, streams ui.Streams, options Prove
 	if err != nil {
 		return err
 	}
+	return printPatch(streams, patch)
+}
+
+// printPatch shows the suggestion without letting workflow content control
+// the terminal. Escaped content cannot be applied verbatim, so say so.
+func printPatch(streams ui.Streams, patch string) error {
 	fmt.Fprintln(streams.ErrOut, "Unapplied enablement suggestion only: review the patch, OIDC/attestation permissions and publishing behavior. Then apply, commit and open a PR yourself.")
-	_, err = fmt.Fprint(streams.Out, "\n"+strings.TrimSpace(patch)+"\n")
+	safe, escaped := provenance.TerminalSafe(strings.TrimSpace(patch))
+	if escaped {
+		fmt.Fprintln(streams.ErrOut, "The workflow contains terminal control characters, shown as escapes; this patch cannot be applied verbatim. Edit the workflow directly.")
+	}
+	_, err := fmt.Fprint(streams.Out, "\n"+safe+"\n")
 	return err
 }

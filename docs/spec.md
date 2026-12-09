@@ -61,6 +61,11 @@ and `gh release upload`. Release Actions remain generic review findings
 pending evidence-driven adapter selection. Actions uploads and caches alone
 are not distribution publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
+Repository-controlled workflow paths, job IDs, action references and suggested
+patch lines are printed with terminal control characters (C0, DEL, C1, ESC
+sequences), bidirectional formatting characters and invalid UTF-8 shown as
+visible escapes (patch CRLF line endings are kept); an escaped patch is flagged
+as not applicable verbatim.
 `docker/build-push-action` builds locally by default, so it is a publisher only
 when `push` is literally true or an `outputs` entry exports to a registry
 (`type=registry`, or `type=image` with `push=true`); expression-controlled

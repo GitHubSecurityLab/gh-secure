@@ -516,3 +516,39 @@ func TestProvenanceRecognitionBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderConfigurationEscapesRepositoryControlledText(t *testing.T) {
+	findings := []ConfigurationFinding{{
+		Workflow:  ".github/workflows/\x1b]8;;https://example.invalid\x07x.yml",
+		Job:       "ship\x1b[2J",
+		Publisher: "vendor/\x9b31mpublish\u202e@v1",
+		State:     StateMissing,
+		Detail:    "line\nbreak",
+	}}
+	text, _ := RenderConfiguration(findings, strings.Repeat("a", 40))
+	for _, raw := range []string{"\x1b", "\x07", "\x9b", "\u202e", "line\nbreak"} {
+		if strings.Contains(text, raw) {
+			t.Fatalf("raw control %q reached the terminal: %q", raw, text)
+		}
+	}
+	for _, visible := range []string{`\x1b]8;;https://example.invalid\x07`, `ship\x1b[2J`, `\x9b31m`, `\u202e`, `line\x0abreak`} {
+		if !strings.Contains(text, visible) {
+			t.Fatalf("missing visible escape %q: %s", visible, text)
+		}
+	}
+}
+
+func TestTerminalSafeKeepsPatchLayout(t *testing.T) {
+	safe, escaped := TerminalSafe("+  run: ok\n+\tkey: v")
+	if escaped || safe != "+  run: ok\n+\tkey: v" {
+		t.Fatalf("ordinary patch changed: %q", safe)
+	}
+	safe, escaped = TerminalSafe("-  run: ok\r\n+\tkey: v\r\n")
+	if escaped || safe != "-  run: ok\r\n+\tkey: v\r\n" {
+		t.Fatalf("CRLF patch changed: %q", safe)
+	}
+	safe, escaped = TerminalSafe("+  name: \x1b]0;title\x07\r+ \xff\n")
+	if !escaped || safe != `+  name: \x1b]0;title\x07\x0d+ \xff`+"\n" {
+		t.Fatalf("unsafe patch rendered as %q", safe)
+	}
+}
