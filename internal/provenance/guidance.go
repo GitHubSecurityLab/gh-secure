@@ -126,6 +126,12 @@ func ociRemedy(f ConfigurationFinding, target, verify string) Remedy {
 	return remedy
 }
 
+// GenericSnippet is an attestation step for a publisher gh secure didn't
+// recognize, with a placeholder for the files it publishes.
+func GenericSnippet() string {
+	return attestSnippet(contentsRead, nil, false)
+}
+
 // genericSubject names a publisher kind and its conventional build output,
 // which the snippet marks as a guess to adjust.
 func genericSubject(kind string) (string, string) {

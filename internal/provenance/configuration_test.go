@@ -258,7 +258,7 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 	}
 }
 
-func TestConditionalProvenanceIsNotAdoption(t *testing.T) {
+func TestConditionalProvenanceIsAdoptionUnlessItNeverRuns(t *testing.T) {
 	const publisher = `      - uses: docker/build-push-action@v6
         with:
           push: true
@@ -291,24 +291,24 @@ func TestConditionalProvenanceIsNotAdoption(t *testing.T) {
 			want: []string{StateMissing},
 		},
 		{
-			name: "conditional step needs review",
+			name: "conditional step counts",
 			source: `jobs:
   ship:
     steps:
 ` + publisher + `      - if: github.event_name == 'push'
         uses: actions/attest@v4
 `,
-			want: []string{StateReview, StateReview},
+			want: []string{StateConfigured},
 		},
 		{
-			name: "conditional job needs review",
+			name: "conditional job counts",
 			source: `jobs:
   ship:
     if: startsWith(github.ref, 'refs/tags/')
     steps:
       - uses: actions/attest-build-provenance@v3
 `,
-			want: []string{StateReview},
+			want: []string{StateConfigured},
 		},
 		{
 			name: "later unconditional provenance is still adoption",
@@ -833,5 +833,21 @@ func TestAliasExpansionIsLimitedAcrossTheWholeWorkflow(t *testing.T) {
 	}
 	if _, ok := AttestationConfiguration([]byte(source.String()), ".github/workflows/bomb.yml"); ok {
 		t.Fatal("aliased workflow reported configuration")
+	}
+}
+
+func TestLocalReusableWorkflowsAreInspectedAsTheirOwnFiles(t *testing.T) {
+	source := `jobs:
+  local:
+    uses: ./.github/workflows/publish.yml
+  external:
+    uses: o/shared/.github/workflows/publish.yml@v1
+`
+	findings, err := CheckConfiguration([]byte(source), ".github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].Job != "external" || findings[0].State != StateReview {
+		t.Fatalf("findings %+v, want one review finding for the external workflow", findings)
 	}
 }

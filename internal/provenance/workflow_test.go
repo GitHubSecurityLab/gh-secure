@@ -39,9 +39,9 @@ func TestAssistanceTargetUsesFutureBuildOutputWithoutAnArtifactDigest(t *testing
 		if err != nil || target.Name != "ghcr.io/o/r" {
 			t.Fatalf("target %+v error %v", target, err)
 		}
-		digest, err := assistanceSubject([]byte(source), target, "o/r")
-		if err != nil || digest != "${{ steps.image.outputs.digest }}" {
-			t.Fatalf("digest expression %s error %v", digest, err)
+		plan, err := localAssistancePlan([]byte(source), target, "o/r")
+		if err != nil || plan.inputs["subject-digest"] != "${{ steps.image.outputs.digest }}" {
+			t.Fatalf("plan %+v error %v", plan, err)
 		}
 	}
 }

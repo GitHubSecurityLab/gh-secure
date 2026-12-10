@@ -253,8 +253,8 @@ func helpText() string {
 	text.WriteString("Enablement inspects, plans, and confirms every change before writing. Status is read-only.\n\n")
 	text.WriteString("Visibility-aware behavior: private vulnerability reporting is public-only. Secret scanning enables push protection only; private/internal repositories require existing base scanning. Enforced or uncertain security configuration control blocks writes.\n\n")
 	text.WriteString("Without feature selectors, enablement and status also check whether default-branch workflows configure build provenance attestations.\n")
-	text.WriteString("This static check stops at the first recognizable attestation step; it does not verify published artifacts.\n")
-	text.WriteString("Missing configuration receives enablement guidance; artifact verification belongs to gh attestation verify.\n\n")
+	text.WriteString("Provenance is set up when a workflow runs actions/attest or actions/attest-build-provenance; otherwise the command exits 1 with guidance.\n")
+	text.WriteString("This static check does not verify published artifacts; that belongs to gh attestation verify.\n\n")
 	text.WriteString("Features (default: all; selected features run once in this order):\n")
 	for _, feature := range security.Features() {
 		fmt.Fprintf(&text, "  %-25s (%s)  %s\n", feature.Name, feature.Alias, feature.Description)

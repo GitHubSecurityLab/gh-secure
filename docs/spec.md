@@ -45,19 +45,18 @@ stop source retrieval or suppress publisher findings. This includes both
 The unified action's default provenance mode counts; a custom-predicate mode
 does not. Conditions are not evaluated: jobs and steps whose `if:` is literally
 false (`false` or `${{ false }}`) are ignored, and provenance configuration
-behind any other job or step condition is a review finding, not configuration.
-Without configuration evidence, report missing identifiable attestation paths for
-recognized publishers separately from unresolved scripts/actions/reusable workflows.
-Publisher-native provenance may exist and is not ruled out. Unknown scripts
-must not be treated as evidence that no publishing occurs. No recognized
-publishers is a scoped observation, not an artifact-free assurance. Missing
-findings, unavailable source, and parse failures cause exit 1 without changing
-the existing settings outcomes; review findings are informational and do not
-change the exit status. Enablement guidance is printed only for missing
-findings. Ordinary execution never invokes Copilot.
+behind any other job or step condition counts as configuration.
+Without configuration evidence, build provenance is not set up: the check
+exits 1 whether or not any publisher is recognized, without changing the
+existing settings outcomes. Unavailable source and parse failures also exit 1.
+Recognized publishers are listed as where to add provenance; unresolved
+actions and reusable workflows from other repositories, whose attestation
+steps can't be read, are listed as steps that might also publish. Local
+reusable workflows (`uses: ./.github/workflows/...`) are inspected as their own
+files, not listed. With no recognized publisher, a generic attestation step
+with a placeholder subject is shown. Ordinary execution never invokes Copilot.
 
-The report leads with a one-line result (missing, configured, review only, or
-none recognized), then lists each missing finding with its workflow path and
+The report leads with a one-line result (set up or not set up), then lists each missing finding with its workflow path and
 line, job and step name, the publishing command, a link to that line at the
 inspected commit, and a copyable fix. The fix is a job-scoped `permissions`
 block (marked as replacing inherited permissions, and keeping the write
@@ -73,12 +72,11 @@ adjustment; release steps whose files can't be read safely get a placeholder. A 
 from its step id, and the fix asks for an id only when the step lacks one.
 Commands for repositories on hosts other than github.com set `GH_HOST` for
 `gh secure` and pass `--hostname` to `gh attestation verify`. The report offers
-`provenance assist` only for a Docker build/push finding on github.com whose job
-assist would accept. Unresolved actions, reusable workflows and
-conditional configuration are listed as review findings. Run steps with no
-publishing signal are still never evidence of no publishing, but are counted
-rather than listed; `gh secure provenance --details` lists each one. Findings
-already reported in the output are not repeated as an error diagnostic.
+`provenance assist` only on github.com, for a Docker build/push finding or a
+`gh release` finding with literal file arguments, whose job assist would
+accept. Run steps with no publishing signal are not listed by default;
+`gh secure provenance --details` lists each one. Findings already reported in
+the output are not repeated as an error diagnostic.
 
 Attestation support is exclusively about enabling attestations, not verifying them. No
 code may resolve published artifacts, query registries or Actions
@@ -88,7 +86,7 @@ Artifact verification belongs to `gh attestation verify`.
 The explicit `gh secure provenance` command performs the same source-only
 configuration check. Publisher recognition covers Docker build/push, npm, PyPI,
 crates.io, RubyGems and Maven configuration, plus shell `gh release create`
-and `gh release upload`. Release Actions remain generic review findings
+and `gh release upload`. Release Actions are listed as steps that might publish
 pending evidence-driven adapter selection. Actions uploads and caches alone
 are not distribution publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
@@ -100,14 +98,14 @@ as not applicable verbatim.
 `docker/build-push-action` builds locally by default, so it is a publisher only
 when `push` is literally true or an `outputs` entry exports to a registry
 (`type=registry`, or `type=image` with `push=true`); expression-controlled
-`push` or `outputs` is a review finding.
+`push` or `outputs` is listed as a step that might publish.
 
 The separate configuration report does not change the six settings-check
 totals, five enablement groups, explicit feature-selector behavior or Bash
-shipping. Exit 0 means provenance configuration was recognized, no publishers were recognized,
-or only review findings remain in the inspected source; none of these is proof
-of no publishing. Missing findings, operational errors and cancellation exit 1.
-Invalid invocations exit 2.
+shipping. Exit 0 means provenance configuration was recognized in the inspected
+source, which is not proof that every published artifact is attested. No
+configuration, operational errors and cancellation exit 1. A successful
+`provenance assist` exits 0. Invalid invocations exit 2.
 
 `gh secure provenance assist --workflow PATH --job ID --consent` explicitly
 consents to sending the full selected workflow file to GitHub Copilot via the
@@ -121,14 +119,18 @@ user MCP/plugin configuration. Stored login state is not copied; explicit
 The prompt, including workflow content, is piped to the Copilot CLI on standard
 input rather than passed in process arguments.
 The application validates an additive, pinned-action suggestion and prints an
-unapplied patch. The suggestion must be a single YAML document; the added step
+unapplied patch with three lines of context around each change; progress goes
+to standard error, so standard output is only the patch. The suggestion must be a single YAML document; the added step
 may only be named `Attest build provenance` or be unnamed; and `contents`
 permission must be read-only unless an existing effective `contents` value is
-kept unchanged. Publishers or jobs with an `if:` condition are declined with
-manual guidance. Initial automatic suggestions cover explicit OCI publishers;
-the new step references the build step's future digest output, not a resolved
-digest of an existing artifact. Unsupported or ambiguous publishers receive
-manual guidance. It never commits,
+kept unchanged. The added step must directly follow the publishing step and
+carry exactly the publishing step's `if:` condition, if any. Automatic
+suggestions cover a job with exactly one explicit OCI publisher or one
+`gh release` step: the OCI step references the build step's future digest
+output, not a resolved digest of an existing artifact, and the release step
+attests exactly the literal files the release command publishes. Release steps
+that change directory or name files through expressions, and unsupported or
+ambiguous publishers, receive manual guidance. It never commits,
 pushes, opens a PR, runs a workflow, or attests historical artifacts. The
 `--dry-run` flag performs inspection only and never invokes Copilot. Missing
 CLI/authentication/quota and invalid suggestions fail explicitly without

@@ -122,9 +122,10 @@ enablement, dry-run, and status, reported separately from the settings registry.
 commit and `internal/provenance/configuration.go` discovers publication and
 attestation configuration without run or registry requests. Source retrieval stops
 at the first recognized provenance configuration; this intentionally does not establish
-complete publisher coverage or validate best practices. Unexpanded scripts,
-actions and reusable workflows are review gaps. Configuration never establishes
-actual artifact provenance. Explicit feature selectors remain settings-only.
+complete publisher coverage or validate best practices. Without configuration
+the verdict is "not set up"; actions and reusable workflows from other
+repositories are listed as steps that might also publish. Configuration never
+establishes actual artifact provenance. Explicit feature selectors remain settings-only.
 SBOM-specific actions are not publishers and do not establish provenance
 configuration. The unified attestation action is recognized only in its default
 provenance mode, not SBOM or custom-predicate mode. Discovery continues past
@@ -163,24 +164,27 @@ dependency-update support implies provenance support.
 finding order. Findings carry the step name, line and publishing command so
 readers can locate them; `RemedyFor` in `guidance.go` turns a missing finding
 into a job-scoped fix snippet. `internal/ui/provenance.go` renders the
-verdict-first report, collapsing unrecognized run steps unless `--details` is
-set, and offering `provenance assist` only for Docker build-push findings in
-github.com jobs whose source `AssistableJobs` says assist would accept.
+set-up or not-set-up report, collapsing unrecognized run steps unless
+`--details` is set, and offering `provenance assist` only in github.com jobs
+whose source `AssistableJobs` says assist would accept.
 Workflows decode once through `decodeWorkflow` so YAML alias limits apply to the
 whole document. Command handlers retrieve sources, render results and dispatch
 explicitly consented enablement assistance only when no configuration exists.
 Failures already explained in the report are wrapped so `Execute` exits 1
 without repeating them as an error diagnostic.
-`AssistanceTarget` selects one static OCI publisher; `publisherSubject` extracts
-its configured image name. It does not resolve a tag or fetch a digest:
-the proposed step uses the publishing step's future `outputs.digest` expression.
+`AssistanceTarget` selects one static OCI publisher or one `gh release` step
+with literal file arguments. For OCI, `publisherSubject` extracts the image
+name; it does not resolve a tag or fetch a digest: the proposed step uses the
+publishing step's future `outputs.digest` expression. For releases, the step
+attests the files the release command publishes.
 Copilot is optional and receives text with no tools in an empty scratch
 directory with isolated Copilot state. Explicit settings disable hooks and IDE
 auto-connect; ambient executable configuration is not inherited. Authentication
 may require an explicit token because saved login state is not copied.
-A constrained validator permits only an additive pinned OCI
-attestation step and scoped permissions. The resulting patch is printed, not
-applied. User checkout, remote, source SHA and concurrent changes are checked
+A constrained validator permits only an additive pinned attestation step
+directly after the publisher, carrying the publisher's `if:` condition, and
+scoped permissions. `patch.go` prints the result as a minimal unified diff; it
+is not applied. User checkout, remote, source SHA and concurrent changes are checked
 outside the model boundary.
 
 ## Test and release strategy

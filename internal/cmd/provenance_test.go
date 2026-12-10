@@ -246,19 +246,19 @@ func TestReportedFailuresAreNotRepeatedAsDiagnostics(t *testing.T) {
 		err     error
 		wantOut string
 	}{
-		{"reported only", errors.Join(reportedError{errMissingProvenance}, reportedError{errIncompleteCoverage}), ""},
-		{"other failures still shown", errors.Join(reportedError{errMissingProvenance}, errors.New("settings failed")), "settings failed"},
+		{"reported only", errors.Join(reportedError{errProvenanceNotSetUp}, reportedError{errIncompleteCoverage}), ""},
+		{"other failures still shown", errors.Join(reportedError{errProvenanceNotSetUp}, errors.New("settings failed")), "settings failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			code, _, errOut := execute(t, []string{"provenance"}, Dependencies{
 				Provenance: func(context.Context, ProvenanceOptions) error { return tt.err },
 			})
-			if code != 1 || strings.Contains(errOut, errMissingProvenance.Error()) || !strings.Contains(errOut, tt.wantOut) ||
+			if code != 1 || strings.Contains(errOut, errProvenanceNotSetUp.Error()) || !strings.Contains(errOut, tt.wantOut) ||
 				(tt.wantOut == "") != (errOut == "") {
 				t.Fatalf("exit %d diagnostics %q", code, errOut)
 			}
-			if !errors.Is(tt.err, errMissingProvenance) {
+			if !errors.Is(tt.err, errProvenanceNotSetUp) {
 				t.Fatal("reported failures must stay matchable")
 			}
 		})
@@ -272,25 +272,31 @@ func TestConfiguredProvenanceSkipsAssistance(t *testing.T) {
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Assist: true},
 		testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: provenance.StateConfigured}})
-	if err != nil || !strings.Contains(output.String(), "is configured") {
+	if err != nil || !strings.Contains(output.String(), "is set up") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
 
-func TestReviewFindingsAreInformational(t *testing.T) {
+func TestProvenanceIsNotSetUpWithoutAnAttestationStep(t *testing.T) {
+	for name, findings := range map[string][]provenance.ConfigurationFinding{
+		"no publishing steps":   nil,
+		"possible publishing":   {{State: provenance.StateReview}},
+		"unrecognized run step": {{State: provenance.StateReview, Unrecognized: true}},
+	} {
+		var output bytes.Buffer
+		err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
+			testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)}, findings)
+		if !errors.Is(err, errProvenanceNotSetUp) || !strings.Contains(output.String(), "isn't set up") {
+			t.Fatalf("%s: output %s error %v", name, output.String(), err)
+		}
+	}
 	var output bytes.Buffer
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
-		testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
-		[]provenance.ConfigurationFinding{{State: provenance.StateReview}})
-	if err != nil || strings.Contains(output.String(), "Fix:") || !strings.Contains(output.String(), "don't fail the check") {
-		t.Fatalf("output %s error %v", output.String(), err)
-	}
-	err = handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{},
 		testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: provenance.StateReview}, {
 			State: provenance.StateMissing, Kind: provenance.KindOCI, Publisher: "docker/build-push-action@v6",
 		}})
-	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "Fix:") {
+	if !errors.Is(err, errProvenanceNotSetUp) || !strings.Contains(output.String(), "Fix:") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
@@ -302,7 +308,7 @@ func TestSkippedWorkflowEntriesAreNotClean(t *testing.T) {
 		Skipped: []provenance.SkippedWorkflow{{Entry: ".github/workflows/linked.yml", Reason: "entry type \"symlink\" is not inspected"}},
 	}
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{}, testTarget, scan, nil)
-	if !errors.Is(err, errIncompleteCoverage) || !strings.Contains(output.String(), ".github/workflows/linked.yml: entry type") {
+	if !errors.Is(err, errIncompleteCoverage) || !errors.Is(err, errProvenanceNotSetUp) || !strings.Contains(output.String(), ".github/workflows/linked.yml: entry type") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
@@ -312,7 +318,7 @@ func TestDryRunDoesNotInvokeAssistance(t *testing.T) {
 	err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Assist: true, DryRun: true},
 		testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)},
 		[]provenance.ConfigurationFinding{{State: provenance.StateMissing}})
-	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "Fix:") {
+	if !errors.Is(err, errProvenanceNotSetUp) || !strings.Contains(output.String(), "Fix:") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
@@ -347,7 +353,7 @@ func TestDetailsFlagListsUnrecognizedSteps(t *testing.T) {
 		var output bytes.Buffer
 		err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Details: listed},
 			testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)}, findings)
-		if err != nil || strings.Contains(output.String(), "pytest") != listed {
+		if !errors.Is(err, errProvenanceNotSetUp) || strings.Contains(output.String(), "pytest") != listed {
 			t.Fatalf("details %v output %s error %v", listed, output.String(), err)
 		}
 	}

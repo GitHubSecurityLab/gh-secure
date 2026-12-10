@@ -47,31 +47,32 @@ func AttestationConfiguration(data []byte, file string) (ConfigurationFinding, b
 	return workflowAdoption(w, file)
 }
 
-// Finding states. Only missing findings indicate a recognized publisher without
-// identifiable provenance; review findings are informational. Configured means
-// recognizable configuration exists, never that artifacts are verified.
+// Finding states. Configured means a workflow attests build provenance, never
+// that artifacts are verified. Without it, missing findings are recognized
+// publishers to attest, and review findings are steps that might publish.
 const (
 	StateConfigured = "configured"
 	StateMissing    = "missing"
 	StateReview     = "review"
 )
 
-// workflowAdoption accepts only unconditional provenance configuration. A
-// condition might never run for published artifacts, so it needs review.
+// workflowAdoption finds the first provenance configuration that can run.
+// Conditions such as "only on tags" are normal for release steps, so only a
+// literally false condition rules a step out.
 func workflowAdoption(w workflow, file string) (ConfigurationFinding, bool) {
 	for _, key := range sortedJobs(w) {
 		j := w.Jobs[key]
-		if j.If != "" {
+		if neverRuns(j.If) {
 			continue
 		}
 		for _, s := range j.Steps {
-			if s.If != "" || !stepDeclaresProvenance(s) {
+			if neverRuns(s.If) || !stepDeclaresProvenance(s) {
 				continue
 			}
 			return ConfigurationFinding{
 				Workflow: file, Job: key, Publisher: provenanceLabel(s), State: StateConfigured,
 				Step: s.Name, Line: s.Line, Command: commandLine(s.Run, KindNPM),
-				Detail: "build provenance attestation is configured here; the check stops at the first one, without assessing correctness, completeness or published artifacts",
+				Detail: "build provenance attestation is set up here",
 			}, true
 		}
 	}
@@ -151,13 +152,15 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 			continue
 		}
 		if j.Uses != "" {
-			findings = append(findings, ConfigurationFinding{
-				Workflow: file, Job: key, Publisher: j.Uses, State: StateReview, Line: j.Line,
-				Detail: "calls a reusable workflow, which isn't inspected; check whether it publishes and attests what it publishes",
-			})
+			// A reusable workflow in this repository is checked as its own file.
+			if !strings.HasPrefix(j.Uses, localReference) {
+				findings = append(findings, ConfigurationFinding{
+					Workflow: file, Job: key, Publisher: j.Uses, State: StateReview, Line: j.Line,
+					Detail: "calls a reusable workflow from another repository, which gh secure can't read; an attestation there isn't seen",
+				})
+			}
 			continue
 		}
-		conditional := hasConditionalProvenance(j)
 		outputs := outputStepIDs(j)
 		for i, s := range j.Steps {
 			if neverRuns(s.If) {
@@ -167,10 +170,6 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 			if !relevant {
 				continue
 			}
-			if conditional && finding.State == StateMissing {
-				finding.State = StateReview
-				finding.Detail = "publishes, but this job's attestation step runs only under an if: condition; check that the condition covers what this step publishes"
-			}
 			finding.Workflow, finding.Job = file, key
 			findings = append(findings, finding)
 		}
@@ -178,24 +177,11 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 	return findings, nil
 }
 
-// hasConditionalProvenance reports provenance configuration in a job that
-// workflowAdoption rejected, which is only possible behind a live condition.
-func hasConditionalProvenance(j job) bool {
-	for _, s := range j.Steps {
-		if !neverRuns(s.If) && stepDeclaresProvenance(s) {
-			return true
-		}
-	}
-	return false
-}
+// localReference prefixes a uses: value that names a path in this repository.
+const localReference = "./"
 
 func stepConfiguration(s step, output outputStepID, j job, w workflow) (ConfigurationFinding, bool) {
 	finding := ConfigurationFinding{Publisher: s.Uses, State: StateReview, Step: s.Name, Line: s.Line}
-	if stepDeclaresProvenance(s) {
-		finding.Publisher, finding.Command = provenanceLabel(s), commandLine(s.Run, KindNPM)
-		finding.Detail = "the attestation step runs only when its if: condition is true; check that it covers everything published"
-		return finding, true
-	}
 	kind := publisher(s)
 	finding.Command = commandLine(s.Run, kind)
 	if dockerBuildPush(s) {
@@ -218,7 +204,7 @@ func stepConfiguration(s step, output outputStepID, j job, w workflow) (Configur
 		case dockerBuildPush(s):
 			finding.StepID, finding.NewStepID = output.id, output.proposed
 		}
-		finding.Detail = "recognized " + kind + " publisher has no attestation step; publisher-native provenance configured elsewhere isn't detected"
+		finding.Detail = "publishes without a build provenance attestation"
 	case s.Uses != "" && !nonPublishingAction(s.Uses):
 		finding.Detail = "action isn't recognized; check whether it publishes anything"
 	case s.Run != "":
