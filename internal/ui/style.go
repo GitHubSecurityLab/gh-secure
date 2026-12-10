@@ -17,6 +17,9 @@ const (
 	red     = "31"
 )
 
+// narrowTerminalWidth is the width below which rows wrap onto two lines.
+const narrowTerminalWidth = 64
+
 func (s Streams) style(code, text string) string {
 	if !s.ColorEnabled {
 		return text
@@ -46,7 +49,7 @@ func (s Streams) rule(glyph string) string {
 }
 
 func (s Streams) checkRow(text *strings.Builder, icon, color, label, status string) {
-	if s.width > 0 && s.width < 64 {
+	if s.width > 0 && s.width < narrowTerminalWidth {
 		fmt.Fprintf(text, "  %s %s\n    %s\n", s.style(color, icon), label, s.style(color, status))
 	} else {
 		fmt.Fprintf(text, "  %s %-36s %s\n", s.style(color, icon), label, s.style(color, status))

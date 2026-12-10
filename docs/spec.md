@@ -78,8 +78,8 @@ when `push` is literally true or an `outputs` entry exports to a registry
 (`type=registry`, or `type=image` with `push=true`); expression-controlled
 `push` or `outputs` is a review finding.
 
-The separate configuration report does not change the six settings-check
-totals, five enablement groups, explicit feature-selector behavior or Bash
+The separate configuration report does not change the seven settings-check
+totals, six enablement groups, explicit feature-selector behavior or Bash
 shipping. Exit 0 means adoption was recognized, no publishers were recognized,
 or only review findings remain in the inspected source; none of these is proof
 of no publishing. Missing findings, operational errors and cancellation exit 1.
@@ -127,7 +127,7 @@ gh secure status [--repo <owner/repo>]
 
 Unknown arguments and malformed explicit repositories fail. Help and version
 need no authentication or repository. Feature flags may be interspersed with
-feature arguments. With no selection all five groups run; otherwise the selected
+feature arguments. With no selection all six groups run; otherwise the selected
 groups run in the canonical order below, not argument order. The shell effectively
 executes duplicate selections once, though its confirmation count includes them.
 
@@ -181,6 +181,7 @@ never infer public visibility from missing metadata.
 | 3. `secret-scanning` / `ss` | GET repository, `security_and_analysis.secret_scanning_push_protection.status`; also inspect `secret_scanning.status` for private/internal repositories | PATCH repository with `security_and_analysis.secret_scanning_push_protection.status = "enabled"`; never change base secret scanning |
 | 4. `dependabot` / `dep` | GET `/vulnerability-alerts` (enabled success response); GET `/automated-security-fixes`, `enabled` | Independently PUT `/vulnerability-alerts` and `/automated-security-fixes` when missing |
 | 5. `code-scanning` / `cs` | GET `/code-scanning/default-setup`, `state == "configured"` | PATCH `/code-scanning/default-setup` with `{"state":"configured","query_suite":"default"}` |
+| 6. `immutable-releases` / `ir` | GET `/immutable-releases`, `enabled` and `enforced_by_owner` | PUT `/immutable-releases` |
 
 Branch protection's intended JSON baseline:
 
@@ -213,6 +214,11 @@ enablement is blocked until Secret Protection entitlement is established.
 Dependabot means alerts and **security** updates, not version updates.
 CodeQL default setup success means configuration was accepted, not that analysis
 completed; display `run_url` if returned.
+Immutable releases lock the tag and assets of releases published after
+enablement; existing releases are unchanged. Release workflows that upload
+assets after publishing must instead create a draft, attach assets, then
+publish. An owner-enforced setting is managed by the repository owner and is
+never written.
 
 Validate endpoint-specific success/disabled/unavailable responses against current
 GitHub API documentation before changing endpoint handling. A blanket 404 or
@@ -221,10 +227,11 @@ overlap. Paginate rulesets before calculating active names/counts.
 
 ## Status and summaries
 
-Status reports six checks: legacy branch protection, private vulnerability
+Status reports seven checks: legacy branch protection, private vulnerability
 reporting, secret scanning push protection, Dependabot alerts, Dependabot security
-updates, and CodeQL default setup. Report active rulesets alongside protection,
-but do not count rulesets as an enabled seventh check or as legacy protection.
+updates, CodeQL default setup, and immutable releases. Report active rulesets
+alongside protection, but do not count rulesets as an additional enabled check
+or as legacy protection.
 Private vulnerability reporting is public-only. For private/internal repositories
 it is not applicable; unknown visibility leaves it unknown. Not-applicable checks
 are displayed but excluded from applicable-check totals and do not fail status.
@@ -245,7 +252,7 @@ unknown-control diagnostic and blocks writes, but it does not erase setting
 states established independently. A known enabled setting remains enabled in
 status even when policy control cannot be determined.
 
-Enablement summarizes the selected five feature groups, preserving independent
+Enablement summarizes the selected six feature groups, preserving independent
 Dependabot operation results. Distinguish applied, already enabled, planned,
 declined, partial, and failed outcomes; dry-run must not claim "newly enabled."
 Provide security settings/overview links for the resolved web host, the private
@@ -273,11 +280,12 @@ The adapter follows the public REST contract conservatively:
 | Dependabot alerts | 204 establishes enabled. The endpoint documents 404 as not enabled; recognize disabled only when the 404 includes the explicit observed message `Vulnerability alerts are disabled.`. Generic `Not Found`, missing/unrecognized messages, and other errors remain unknown because endpoint-level access failures can also return 404. Repository metadata access alone is not sufficient proof. |
 | Dependabot security updates | Require 200 booleans `enabled` and `paused`. Preserve paused information in the diagnostic; enabled-but-paused still counts as a configured enabled setting, not proof updates are running. A 404 remains unknown. |
 | CodeQL default setup | A 200 state of `configured` or `not-configured` establishes enabled or disabled default setup, not the state of advanced setup or completed analysis. Missing/unrecognized values and arbitrary 403/404 responses remain unknown. |
+| Immutable releases | Require 200 booleans `enabled` and `enforced_by_owner`. The endpoint documents 404 as not enabled, but a repository administrator was observed (2026-12-10) to receive 200 `{"enabled":false,"enforced_by_owner":false}` for a disabled repository, while missing access returned a generic `Not Found` 404. Every 404, missing field, and other error therefore remains unknown. `enforced_by_owner: true` marks the setting as managed by the repository owner. Immutable releases are not part of code security configurations. |
 | Attached security configuration | On non-public/unknown repositories, inspect the repository code-security-configuration endpoint. An enforced attachment with an explicit `enabled`/`disabled` value identifies policy control, not the observed setting state. Explicit `not_set` in an enforced configuration is not enforced; an attached/unenforced or explicitly detached configuration is not enforced. A documented 204 (no content) means no configuration is associated with the repository, as on user-owned repositories; like `detached`, it is not enforced and each setting's own inspection applies. Other unexpected statuses remain unknown. Missing, duplicate, inconsistent, transitional, inaccessible, or unrecognized control data is unknown and blocks affected writes. A 403/404 does not establish that no configuration exists. None of these results establishes product entitlement. |
 | Rulesets | Inspect every page with `includes_parents=true` and `per_page=100`; only `active` counts, not `disabled` or `evaluate`. Failed/malformed pagination invalidates the aggregate. |
 
 Unknown required checks or incomplete ruleset inspection return status exit 1;
-rulesets still do not count as a seventh check. Known disabled checks alone
+rulesets still do not count as an additional check. Known disabled checks alone
 return 0, and a known unsupported check returns 1. HTTP diagnostics retain the
 endpoint, status, and actionable permission/availability/rate-limit context
 without echoing arbitrary response bodies or tokens.
@@ -294,6 +302,8 @@ Public sources:
 - [Legacy branch protection](https://docs.github.com/en/rest/branches/branch-protection#get-branch-protection)
 - [Repository rulesets](https://docs.github.com/en/rest/repos/rules#get-all-repository-rulesets)
 - [CodeQL default setup](https://docs.github.com/en/rest/code-scanning/code-scanning#get-a-code-scanning-default-setup-configuration)
+- [Check if immutable releases are enabled](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository)
+- [Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
 - [Community-profile metrics](https://docs.github.com/en/rest/metrics/community#get-community-profile-metrics)
 - [Public REST schemas](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.yaml)
 - [Public-only private vulnerability reporting availability](https://github.com/github/docs/blob/main/data/reusables/gated-features/private-vulnerability-reporting.md)
@@ -317,6 +327,7 @@ reporting.
 | Dependabot alerts | One PUT with an empty body; require 204. |
 | Dependabot security updates | One PUT with an empty body; require 204. Already-enabled but paused updates are not implicitly unpaused. |
 | CodeQL default setup | One PATCH with `{"state":"configured","query_suite":"default"}`; accept 200 or 202 with a JSON object. `run_id` and `run_url` are optional, including on 202. Preserve a supplied HTTPS run URL without assuming it is an Actions workflow URL or claiming analysis completed. |
+| Immutable releases | One PUT with an empty body; require 204. A 409 conflict is reported, not retried. Owner-enforced settings are managed and receive no request. |
 
 Planning snapshots selected inspections without I/O. Only explicit `disabled`
 states can produce writes; `enabled` is a no-op, while `unknown` and `unsupported`
@@ -351,6 +362,7 @@ Public sources verified:
 - [Enable vulnerability alerts](https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts)
 - [Enable Dependabot security updates](https://docs.github.com/en/rest/repos/repos#enable-dependabot-security-updates)
 - [Update CodeQL default setup](https://docs.github.com/en/rest/code-scanning/code-scanning#update-a-code-scanning-default-setup-configuration)
+- [Enable immutable releases](https://docs.github.com/en/rest/repos/repos#enable-immutable-releases)
 - [Public REST schemas](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json)
 
 ## Approved intentional corrections
@@ -386,7 +398,7 @@ implementation, not the Bash script.
 An unsupported check returns 1 in both status and enablement, even when its
 unavailability is known rather than an API failure. A voluntary decline does not
 erase independent failures. A dry-run still returns 1 for failed inspection or
-safeguards. Status counts only known enabled checks out of six and returns 1 if
+safeguards. Status counts only known enabled checks out of seven and returns 1 if
 any required check is unknown or unsupported.
 
 Cancellation stops further requests and summarizes operations already accepted;
@@ -516,7 +528,7 @@ approved disposable repository.
 
 - Every alias, flag, mode, selection order, and accepted/rejected combination has
   a command test tied to this specification.
-- All six checks and five feature groups have enabled, disabled, error, and
+- All seven checks and six feature groups have enabled, disabled, error, and
   availability coverage, including Dependabot partial failure and active rulesets.
 - HTTP tests assert exact request paths, methods, typed JSON, and pagination.
   Already-enabled settings receive no unnecessary writes.

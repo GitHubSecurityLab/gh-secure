@@ -73,6 +73,8 @@ func (c *Client) Enable(ctx context.Context, repo repository.Repository, check s
 		return security.Mutation{}, c.putWithoutBody(ctx, base+"/automated-security-fixes")
 	case security.CodeQLSetup:
 		return c.enableCodeQL(ctx, base)
+	case security.ReleaseImmutability:
+		return security.Mutation{}, c.putWithoutBody(ctx, base+immutableReleasesPath)
 	default:
 		return security.Mutation{}, fmt.Errorf("cannot enable unrecognized security check %q", check)
 	}

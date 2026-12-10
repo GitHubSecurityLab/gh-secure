@@ -44,6 +44,7 @@ func TestMutationContracts(t *testing.T) {
 		{"CodeQL accepted", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 202, `{"run_id":123,"run_url":"https://api.github.com/repos/owner/repo/code-scanning/default-setup/runs/123"}`, "https://api.github.com/repos/owner/repo/code-scanning/default-setup/runs/123"},
 		{"CodeQL synchronous", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 200, `{}`, ""},
 		{"CodeQL optional tracking", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 202, `{}`, ""},
+		{"immutable releases", security.ReleaseImmutability, http.MethodPut, "/immutable-releases", "", 204, "", ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -115,6 +116,7 @@ func TestMutationFailuresAreNotRetried(t *testing.T) {
 		{security.CodeQLSetup, 409, "PATCH", "/code-scanning/default-setup", "in progress"},
 		{security.CodeQLSetup, 503, "PATCH", "/code-scanning/default-setup", "host support"},
 		{security.CodeQLSetup, 429, "PATCH", "/code-scanning/default-setup", "rate limited"},
+		{security.ReleaseImmutability, 409, "PUT", "/immutable-releases", "in progress"},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", test.check, test.status), func(t *testing.T) {
 			calls := 0
@@ -174,6 +176,7 @@ func TestMutationResponsesMustMatchContract(t *testing.T) {
 		{"CodeQL unsafe URL", security.CodeQLSetup, 202, `{"run_url":"http://example.com/run"}`},
 		{"CodeQL credential URL", security.CodeQLSetup, 202, `{"run_url":"https://fixture-secret@example.com/run"}`},
 		{"CodeQL unexpected success", security.CodeQLSetup, 204, ``},
+		{"immutable releases unexpected success", security.ReleaseImmutability, 200, `{}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
@@ -311,6 +314,7 @@ func TestAmbiguousInspectionCannotProduceWrites(t *testing.T) {
 		{security.BranchProtection, security.LegacyProtection},
 		{security.Dependabot, security.DependabotAlerts},
 		{security.Dependabot, security.DependabotUpdates},
+		{security.ImmutableReleases, security.ReleaseImmutability},
 	} {
 		t.Run(string(test.id), func(t *testing.T) {
 			calls := 0
@@ -323,7 +327,7 @@ func TestAmbiguousInspectionCannotProduceWrites(t *testing.T) {
 			repo := fixtureRepo()
 			inspection := client.Inspect(t.Context(), repo, test.id)
 			report := security.StatusReport{Repository: repo, Rulesets: security.Rulesets{Known: true}}
-			for _, id := range []security.CheckID{security.LegacyProtection, security.DependabotAlerts, security.DependabotUpdates} {
+			for _, id := range []security.CheckID{security.LegacyProtection, security.DependabotAlerts, security.DependabotUpdates, security.ReleaseImmutability} {
 				state := security.Inspection{State: security.Enabled}
 				if id == test.id {
 					state = inspection

@@ -38,16 +38,17 @@ func TestStatusCommandReadOnly(t *testing.T) {
 		extraText  string
 		diagnostic string
 	}{
-		{"enabled", 0, "Summary (6 checks): 6 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "Active rulesets: 1", ""},
-		{"disabled", 0, "Summary (6 checks): 2 enabled, 4 disabled, 0 unknown, 0 unsupported", 7, "disabled", ""},
-		{"mixed unknown", 1, "Summary (6 checks): 1 enabled, 4 disabled, 1 unknown, 0 unsupported", 7, "unknown", "security inspection incomplete: Legacy branch protection: unknown"},
-		{"protection disabled", 0, "Summary (6 checks): 5 enabled, 1 disabled, 0 unknown, 0 unsupported", 7, "Legacy branch protection         disabled", ""},
-		{"alerts disabled", 0, "Summary (6 checks): 5 enabled, 1 disabled, 0 unknown, 0 unsupported", 7, "disabled", ""},
-		{"alerts ambiguous", 1, "Summary (6 checks): 5 enabled, 0 disabled, 1 unknown, 0 unsupported", 7, "unknown", "security inspection incomplete: Dependabot alerts: unknown"},
-		{"private", 0, "Summary (5 applicable checks): 5 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "not applicable", ""},
-		{"internal", 0, "Summary (5 applicable checks): 5 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "not applicable", ""},
-		{"rulesets failure", 1, "Summary (6 checks): 6 enabled, 0 disabled, 0 unknown, 0 unsupported", 7, "Active rulesets: unknown", "security inspection incomplete: active rulesets: unknown"},
-		{"malformed setting", 1, "Summary (6 checks): 5 enabled, 0 disabled, 1 unknown, 0 unsupported", 7, "invalid JSON", "security inspection incomplete: CodeQL default setup: unknown"},
+		{"enabled", 0, "Summary (7 checks): 7 enabled, 0 disabled, 0 unknown, 0 unsupported", 8, "Active rulesets: 1", ""},
+		{"disabled", 0, "Summary (7 checks): 2 enabled, 5 disabled, 0 unknown, 0 unsupported", 8, "disabled", ""},
+		{"mixed unknown", 1, "Summary (7 checks): 1 enabled, 5 disabled, 1 unknown, 0 unsupported", 8, "unknown", "security inspection incomplete: Legacy branch protection: unknown"},
+		{"protection disabled", 0, "Summary (7 checks): 6 enabled, 1 disabled, 0 unknown, 0 unsupported", 8, "Legacy branch protection         disabled", ""},
+		{"alerts disabled", 0, "Summary (7 checks): 6 enabled, 1 disabled, 0 unknown, 0 unsupported", 8, "disabled", ""},
+		{"alerts ambiguous", 1, "Summary (7 checks): 6 enabled, 0 disabled, 1 unknown, 0 unsupported", 8, "unknown", "security inspection incomplete: Dependabot alerts: unknown"},
+		{"immutable releases ambiguous", 1, "Summary (7 checks): 6 enabled, 0 disabled, 1 unknown, 0 unsupported", 8, "Immutable releases               unknown", "security inspection incomplete: Immutable releases: unknown"},
+		{"private", 0, "Summary (6 applicable checks): 6 enabled, 0 disabled, 0 unknown, 0 unsupported", 8, "not applicable", ""},
+		{"internal", 0, "Summary (6 applicable checks): 6 enabled, 0 disabled, 0 unknown, 0 unsupported", 8, "not applicable", ""},
+		{"rulesets failure", 1, "Summary (7 checks): 7 enabled, 0 disabled, 0 unknown, 0 unsupported", 8, "Active rulesets: unknown", "security inspection incomplete: active rulesets: unknown"},
+		{"malformed setting", 1, "Summary (7 checks): 6 enabled, 0 disabled, 1 unknown, 0 unsupported", 8, "invalid JSON", "security inspection incomplete: CodeQL default setup: unknown"},
 		{"metadata failure", 1, "", 1, "", ""},
 		{"canceled", 1, "Partial summary: 1 enabled, 0 disabled, 0 unknown, 0 unsupported", 3, "Inspection incomplete", "context canceled"},
 	}
@@ -123,6 +124,11 @@ func TestStatusCommandReadOnly(t *testing.T) {
 					}
 					if test.mode == "malformed setting" {
 						body = `{`
+					}
+				case "/api/v3/repos/owner/repo/immutable-releases":
+					body = fmt.Sprintf(`{"enabled":%t,"enforced_by_owner":false}`, !disabled)
+					if test.mode == "immutable releases ambiguous" {
+						status, body = 404, `{"message":"Not Found"}`
 					}
 				default:
 					t.Errorf("unexpected read: %s", request.URL)

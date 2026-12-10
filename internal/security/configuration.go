@@ -1,6 +1,7 @@
 package security
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/GitHubSecurityLab/gh-secure/internal/repository"
@@ -35,8 +36,10 @@ func ConfigurationControl(repo repository.Repository, check CheckID) (Inspection
 func enforcedConfigurationControl(configuration *repository.SecurityConfiguration, check CheckID) (Inspection, bool) {
 	var value string
 	switch check {
-	case LegacyProtection:
-		// Code security configurations do not configure legacy branch protection.
+	case LegacyProtection, ReleaseImmutability:
+		// Code security configurations do not configure legacy branch protection
+		// or release immutability; owner enforcement of the latter is inspected
+		// directly from its endpoint.
 		return Inspection{}, false
 	case PrivateReporting:
 		value = configuration.PrivateVulnerabilityReporting
@@ -63,12 +66,14 @@ func enforcedConfigurationControl(configuration *repository.SecurityConfiguratio
 		return unknownConfiguration("the configuration's setting is missing or unrecognized"), true
 	}
 	name := strings.TrimSpace(configuration.Name)
+	described := strconv.Quote(name)
 	if name == "" {
 		name = "an organization or enterprise security configuration"
+		described = name
 	}
 	return Inspection{
 		State: state, ManagedBy: name,
-		Detail: "controlled by enforced security configuration " + name +
+		Detail: "controlled by enforced security configuration " + described +
 			"; contact the organization or enterprise administrator to change it",
 	}, true
 }

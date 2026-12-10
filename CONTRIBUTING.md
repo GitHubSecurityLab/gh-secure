@@ -154,7 +154,7 @@ go build -mod=readonly -ldflags "-X main.version=dev-local" -o bin/gh-secure ./c
 An ordinary build prints `gh-secure dev`; linker injection supplies the version
 for candidate/release builds. A version string is not authorization to publish.
 Read-only status is implemented. It resolves explicit, `GH_REPO`/remote, or
-interactively prompted targets and inspects six checks using GitHub CLI
+interactively prompted targets and inspects seven checks using GitHub CLI
 authentication. It reports `public`, `private`, or `internal`; private
 vulnerability reporting is not applicable on private/internal repositories and
 is excluded from totals. Unknown visibility is never assumed public. Status
@@ -169,12 +169,12 @@ Dependabot alerts respectively. Ambiguous 403/404s remain unknown rather than
 being presented as disabled; see the
 [verified read semantics](./docs/spec.md#verified-read-semantics-2026-10-26).
 Not-applicable checks appear individually but are excluded from totals. Public
-summary example: `Summary (6 checks): 1 enabled, 4 disabled, 1 unknown, 0 unsupported`.
+summary example: `Summary (7 checks): 1 enabled, 5 disabled, 1 unknown, 0 unsupported`.
 The final incomplete-inspection diagnostic names unresolved checks or rulesets;
 interrupted runs show a partial summary rather than counting uninspected checks
 as unknown.
-Active rulesets are annotations, not proof of legacy protection or a seventh
-enabled check. Paused Dependabot updates are called out explicitly.
+Active rulesets are annotations, not proof of legacy protection or an
+additional enabled check. Paused Dependabot updates are called out explicitly.
 
 Enablement inspects, plans, confirms, and applies selected changes. `--dry-run`
 performs inspection/planning without writes; `--yes` skips ordinary confirmation

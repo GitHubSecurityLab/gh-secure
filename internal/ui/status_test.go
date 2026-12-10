@@ -27,6 +27,9 @@ func TestRenderStatus(t *testing.T) {
 			{ID: security.DependabotAlerts, Label: "Dependabot alerts", Inspection: security.Inspection{State: security.Enabled}},
 			{ID: security.DependabotUpdates, Label: "Dependabot security updates", Inspection: security.Inspection{State: security.Enabled, Detail: "security updates are paused"}},
 			{ID: security.CodeQLSetup, Label: "CodeQL default setup", Inspection: security.Inspection{State: security.Disabled}},
+			{ID: security.ReleaseImmutability, Label: "Immutable releases", Inspection: security.Inspection{
+				State: security.Enabled, ManagedBy: "the repository owner", Detail: "enforced by the repository owner",
+			}},
 		},
 		Rulesets: security.Rulesets{Known: true, Active: []string{"organization\npolicy"}},
 	}
@@ -34,7 +37,8 @@ func TestRenderStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{
-		"Summary (5 applicable checks): 2 enabled, 2 disabled, 1 unknown, 0 unsupported\n", "paused",
+		"Summary (6 applicable checks): 3 enabled, 2 disabled, 1 unknown, 0 unsupported\n", "paused",
+		"Immutable releases: enforced by the repository owner\n",
 		`"organization\npolicy"`, "not proof of default-branch protection",
 		"https://github.example.com/team/project/settings/security_analysis",
 		"https://github.example.com/team/project/security",
@@ -97,13 +101,13 @@ func TestRenderPartialStatus(t *testing.T) {
 	}
 	for _, text := range []string{
 		"Partial summary: 1 enabled, 0 disabled, 0 unknown, 0 unsupported\n",
-		"Inspection incomplete: 1/6 checks completed\n",
+		"Inspection incomplete: 1/7 checks completed\n",
 	} {
 		if !strings.Contains(out.String(), text) {
 			t.Errorf("missing %q from %q", text, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "Summary (6 checks)") {
+	if strings.Contains(out.String(), "Summary (7 checks)") {
 		t.Error("partial inspection was presented as a complete summary")
 	}
 }
