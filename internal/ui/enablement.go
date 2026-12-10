@@ -12,20 +12,23 @@ import (
 // securityFeaturesDocs explains every feature and links to its product documentation.
 const securityFeaturesDocs = "https://github.com/GitHubSecurityLab/gh-secure#security-features"
 
-// featureGuidance names each feature and flags side effects to weigh before approving.
-var featureGuidance = map[security.Feature]struct {
-	title  string
-	caveat string
-}{
+// featureGuidance names each feature.
+var featureGuidance = map[security.Feature]struct{ title string }{
 	security.BranchProtection:       {title: "Branch Protection"},
 	security.VulnerabilityReporting: {title: "Private Vulnerability Reporting"},
 	security.SecretScanning:         {title: "Secret Scanning"},
 	security.Dependabot:             {title: "Dependabot"},
 	security.CodeScanning:           {title: "Code Scanning (CodeQL)"},
-	security.ImmutableReleases: {
-		title:  "Immutable Releases",
-		caveat: "release workflows that upload assets after publishing must create a draft, attach assets, then publish",
-	},
+	security.ImmutableReleases:      {title: "Immutable Releases"},
+}
+
+// writeSideEffects flags what changes for the repository's contributors when
+// a planned write is applied.
+var writeSideEffects = map[security.CheckID]string{
+	security.LegacyProtection:    "changes to the default branch will need a reviewed pull request with resolved conversations; force pushes and deletions are blocked",
+	security.PushProtection:      "pushes containing supported secrets such as API keys and tokens will be blocked",
+	security.DependabotUpdates:   "Dependabot will open pull requests that update vulnerable dependencies",
+	security.ReleaseImmutability: "release workflows that upload assets after publishing must create a draft, attach assets, then publish",
 }
 
 // RenderPreflight warns when visibility changes feature availability.
@@ -56,7 +59,7 @@ func (s Streams) RenderPlan(plans []security.FeaturePlan, dryRun bool) error {
 		return fmt.Errorf("render plan table: %w", err)
 	}
 	s.writePlanSummary(&text, rows)
-	s.writePlanNotes(&text, notes, dryRun)
+	s.writePlanNotes(&text, notes)
 	if s.TerminalOutput {
 		fmt.Fprintf(&text, "\n%s\n\n", s.style(muted, "Learn more: "+securityFeaturesDocs))
 	} else {
@@ -182,6 +185,9 @@ func checkNote(check security.Check, operation security.OperationResult) (planNo
 	if planBlocked(operation.Outcome) {
 		return planNote{check.ID.Label(), fmt.Sprintf("cannot enable: %v", operation.Err)}, true
 	}
+	if sideEffect, found := writeSideEffects[check.ID]; found && operation.Outcome == security.OutcomePlanned {
+		return planNote{check.ID.Label(), sideEffect}, true
+	}
 	return planNote{}, false
 }
 
@@ -193,9 +199,6 @@ func featureNotes(plan security.FeaturePlan) []planNote {
 		if plan.RequiresRulesetConfirmation() {
 			notes = append(notes, planNote{guidance.title, "adding legacy protection requires separate approval, even with --yes"})
 		}
-	}
-	if guidance.caveat != "" {
-		notes = append(notes, planNote{guidance.title, guidance.caveat})
 	}
 	return notes
 }
@@ -314,18 +317,14 @@ func (s Streams) writePlanSummary(text *strings.Builder, rows []planRow) {
 	}
 }
 
-func (s Streams) writePlanNotes(text *strings.Builder, notes []planNote, dryRun bool) {
+func (s Streams) writePlanNotes(text *strings.Builder, notes []planNote) {
 	if len(notes) == 0 {
 		return
 	}
-	title := "Before you approve"
-	if dryRun {
-		title = "Notes"
-	}
 	if s.TerminalOutput {
-		fmt.Fprintf(text, "\n%s\n", s.style(bold, title))
+		fmt.Fprintf(text, "\n%s\n", s.style(bold, "Notes"))
 	} else {
-		fmt.Fprintf(text, "\n%s:\n", title)
+		text.WriteString("\nNotes:\n")
 	}
 	for _, note := range notes {
 		if s.TerminalOutput {

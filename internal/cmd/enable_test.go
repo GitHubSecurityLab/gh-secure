@@ -469,15 +469,26 @@ func TestEnableUnknownPerFeaturePolicyPreservesIndependentWrites(t *testing.T) {
 	}
 }
 
-// TestEnableOwnerEnforcedImmutableReleasesAreManaged leaves an owner-enforced
-// setting untouched even when it reports disabled.
-func TestEnableOwnerEnforcedImmutableReleasesAreManaged(t *testing.T) {
-	fixture := newEnableFixture("disabled")
-	fixture.immutableEnforcedByOwner = true
-	run := fixture.run(t, t.Context(), []string{"ir", "--yes"}, strings.NewReader(""), false)
-	if run.code != 0 || len(fixture.writes()) != 0 ||
-		summaryOutcomes(t, run.out)["immutable-releases"] != string(security.OutcomeManaged) {
-		t.Fatalf("code=%d writes=%q stdout=%q stderr=%q", run.code, fixture.writes(), run.out, run.errOut)
+// TestEnableOwnerEnforcedImmutableReleasesAreNotWritten leaves an
+// owner-enforced setting untouched and explains the owner control.
+func TestEnableOwnerEnforcedImmutableReleasesAreNotWritten(t *testing.T) {
+	for _, test := range []struct {
+		state   string
+		outcome security.Outcome
+	}{
+		{"disabled", security.OutcomeManaged},
+		{"enabled", security.OutcomeAlreadyEnabled},
+	} {
+		t.Run(test.state, func(t *testing.T) {
+			fixture := newEnableFixture(test.state)
+			fixture.immutableEnforcedByOwner = true
+			run := fixture.run(t, t.Context(), []string{"ir", "--yes"}, strings.NewReader(""), false)
+			if run.code != 0 || len(fixture.writes()) != 0 ||
+				summaryOutcomes(t, run.out)["immutable-releases"] != string(test.outcome) ||
+				!strings.Contains(run.out, "enforced by the repository owner") {
+				t.Fatalf("code=%d writes=%q stdout=%q stderr=%q", run.code, fixture.writes(), run.out, run.errOut)
+			}
+		})
 	}
 }
 

@@ -73,6 +73,44 @@ func TestRenderTerminalDryRun(t *testing.T) {
 	}
 }
 
+// TestPlanSideEffectsOnlyForPlannedWrites warns about a setting's side effect
+// only when that setting itself would be written.
+func TestPlanSideEffectsOnlyForPlannedWrites(t *testing.T) {
+	const updatesSideEffect = "Dependabot security updates: Dependabot will open pull requests"
+	for _, test := range []struct {
+		name    string
+		updates security.Inspection
+		want    bool
+	}{
+		{"updates planned", security.Inspection{State: security.Disabled}, true},
+		{"updates already enabled", security.Inspection{State: security.Enabled}, false},
+		{"updates blocked", security.Inspection{State: security.Unknown, Detail: "HTTP 404"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan, err := security.PlanFeature(security.StatusReport{
+				Repository: repository.Repository{
+					Target:        repository.Target{Host: "github.com", Owner: "owner", Name: "repo"},
+					DefaultBranch: "main", Visibility: repository.VisibilityPublic,
+				},
+				Checks: []security.Check{
+					{ID: security.DependabotAlerts, Inspection: security.Inspection{State: security.Disabled}},
+					{ID: security.DependabotUpdates, Inspection: test.updates},
+				},
+			}, security.Dependabot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := (Streams{Out: &out}).RenderPlan([]security.FeaturePlan{plan}, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), updatesSideEffect); got != test.want {
+				t.Errorf("side effect shown=%t; want %t in:\n%s", got, test.want, out.String())
+			}
+		})
+	}
+}
+
 func assertOutputContains(t *testing.T, output string, fragments ...string) {
 	t.Helper()
 	for _, fragment := range fragments {

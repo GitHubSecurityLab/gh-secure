@@ -176,6 +176,7 @@ func TestMutationResponsesMustMatchContract(t *testing.T) {
 		{"CodeQL unsafe URL", security.CodeQLSetup, 202, `{"run_url":"http://example.com/run"}`},
 		{"CodeQL credential URL", security.CodeQLSetup, 202, `{"run_url":"https://fixture-secret@example.com/run"}`},
 		{"CodeQL unexpected success", security.CodeQLSetup, 204, ``},
+		{"immutable releases unexpected success", security.ReleaseImmutability, 200, `{}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
@@ -313,6 +314,7 @@ func TestAmbiguousInspectionCannotProduceWrites(t *testing.T) {
 		{security.BranchProtection, security.LegacyProtection},
 		{security.Dependabot, security.DependabotAlerts},
 		{security.Dependabot, security.DependabotUpdates},
+		{security.ImmutableReleases, security.ReleaseImmutability},
 	} {
 		t.Run(string(test.id), func(t *testing.T) {
 			calls := 0
@@ -325,7 +327,7 @@ func TestAmbiguousInspectionCannotProduceWrites(t *testing.T) {
 			repo := fixtureRepo()
 			inspection := client.Inspect(t.Context(), repo, test.id)
 			report := security.StatusReport{Repository: repo, Rulesets: security.Rulesets{Known: true}}
-			for _, id := range []security.CheckID{security.LegacyProtection, security.DependabotAlerts, security.DependabotUpdates} {
+			for _, id := range []security.CheckID{security.LegacyProtection, security.DependabotAlerts, security.DependabotUpdates, security.ReleaseImmutability} {
 				state := security.Inspection{State: security.Enabled}
 				if id == test.id {
 					state = inspection

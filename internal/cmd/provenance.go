@@ -115,10 +115,10 @@ func NewProvenanceHandler(
 	}
 }
 
-// errMissingProvenance reports recognized publishers without provenance.
-// Review findings alone are informational and do not fail the check.
 const artifactAttestationsDocs = "https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations"
 
+// errMissingProvenance reports recognized publishers without provenance.
+// Review findings alone are informational and do not fail the check.
 var errMissingProvenance = errors.New("workflow attestation configuration is missing for recognized publishers")
 
 // errIncompleteCoverage reports workflow entries that were not inspected.

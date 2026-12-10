@@ -135,6 +135,7 @@ func TestRenderPlan(t *testing.T) {
 		"Notes:",
 		"  - Branch Protection: active rulesets: 1 (\"policy\"); not proof of default-branch protection",
 		"  - Branch Protection: adding legacy protection requires separate approval, even with --yes",
+		"  - Legacy branch protection: changes to the default branch will need a reviewed pull request",
 		"  - Dependabot alerts: cannot enable: cannot enable setting with unknown inspection: HTTP 404",
 	} {
 		if !strings.Contains(out.String(), text) {

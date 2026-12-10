@@ -233,7 +233,7 @@ func helpText() string {
 	text.WriteString("\nArtifact Attestations (build provenance):\n")
 	text.WriteString("  Without feature selectors, enablement and status also check default-branch workflows for Artifact Attestations.\n")
 	text.WriteString("  The check is read-only and does not verify published artifacts; use gh attestation verify for that.\n")
-	text.WriteString("  Run 'gh secure provenance' for the full check, or 'gh secure provenance assist' for a reviewable patch.\n")
+	text.WriteString("  Run 'gh secure provenance' to run only this check, or 'gh secure provenance assist' for a reviewable patch.\n")
 	text.WriteString("  Docs: " + artifactAttestationsDocs + "\n")
 	text.WriteString("\n--yes never approves overlapping legacy protection when active rulesets exist.")
 	return text.String()

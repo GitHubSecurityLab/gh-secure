@@ -130,7 +130,7 @@ Private/internal repositories may require GitHub Code Security; confirm plan ava
 
 ### 6. Immutable Releases
 Immutable releases lock the Git tag and assets of each release once it is published, so they cannot be moved, replaced, or deleted. This protects your users from supply chain attacks that tamper with published releases, and each immutable release gets a release attestation that can be verified. Enabling it affects only releases published afterwards. [Documentation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
-If an owner enforces immutable releases for the repository, `gh secure` reports the setting as managed and does not change it.
+If an owner enforces immutable releases for the repository, `gh secure` notes the owner enforcement and does not change the setting.
 
 ## Troubleshooting
 
