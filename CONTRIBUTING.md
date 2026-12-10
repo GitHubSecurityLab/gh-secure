@@ -220,8 +220,10 @@ The workflow-source check and opt-in local enablement assistance are documented 
 Static default-branch configuration analysis lives in
 `internal/provenance/configuration.go` and `internal/github/workflows.go`.
 It must not query run history or report artifact-level verification.
-Publisher recognition lives in `internal/provenance/workflow.go`; optional
-source-only OCI patch assistance lives in `assist.go` and `subject.go`.
+Publisher recognition lives in `internal/provenance/workflow.go`; per-publisher
+fix guidance lives in `guidance.go` and is rendered by
+`internal/ui/provenance.go`. Optional source-only OCI patch assistance lives in
+`assist.go` and `subject.go`.
 Do not add artifact/registry resolution, run-history inspection, attestation
 retrieval or cryptographic verification. Verification belongs to
 `gh attestation verify`, not this enablement plugin.

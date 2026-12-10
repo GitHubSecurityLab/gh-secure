@@ -58,3 +58,104 @@ func publisherSubject(tags, repo string, environments ...map[string]string) (str
 	}
 	return subject, nil
 }
+
+// releaseValueFlags are gh release create/upload flags whose value is a separate argument.
+var releaseValueFlags = map[string]bool{
+	"-t": true, "--title": true, "-n": true, "--notes": true, "-F": true, "--notes-file": true,
+	"--target": true, "-R": true, "--repo": true, "--discussion-category": true, "--notes-start-tag": true,
+}
+
+// releaseSubjects returns the literal file arguments of the first
+// gh release create/upload command in script. It returns nil when there are
+// none or any file is dynamic, so callers never present a partial guess.
+func releaseSubjects(script string) []string {
+	script = strings.ReplaceAll(script, "\\\n", " ")
+	for _, line := range strings.Split(script, "\n") {
+		location := ghReleaseCommand.FindStringIndex(line)
+		if location == nil {
+			continue
+		}
+		words, ok := shellWords(line[location[1]:])
+		if !ok {
+			return nil
+		}
+		return releaseFiles(words)
+	}
+	return nil
+}
+
+func releaseFiles(words []string) []string {
+	var files []string
+	tagSeen := false
+	for i := 0; i < len(words); i++ {
+		word := words[i]
+		if strings.HasPrefix(word, "-") {
+			if releaseValueFlags[word] {
+				i++
+			}
+			continue
+		}
+		if !tagSeen {
+			tagSeen = true
+			continue
+		}
+		// gh accepts "file#display label"; only the file is a subject.
+		file, _, _ := strings.Cut(word, "#")
+		if file == "" || strings.ContainsAny(file, "$`") {
+			return nil
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+// shellWords splits the arguments that follow a command, stopping at the
+// first unquoted command separator or comment. Quoted text keeps $ so dynamic
+// values remain detectable. It reports false for unterminated quotes.
+func shellWords(text string) ([]string, bool) {
+	var words []string
+	var word strings.Builder
+	inWord := false
+	var quote rune
+	for _, r := range text {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if inWord {
+				words, inWord = append(words, word.String()), false
+				word.Reset()
+			}
+		case strings.ContainsRune(";&|<>", r) || (r == '#' && !inWord):
+			if inWord && !fileDescriptor(r, word.String()) {
+				words = append(words, word.String())
+			}
+			return words, true
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, false
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, true
+}
+
+// fileDescriptor reports whether word is the descriptor of an attached
+// redirection such as 2>&1, which is not a command argument.
+func fileDescriptor(next rune, word string) bool {
+	if next != '<' && next != '>' {
+		return false
+	}
+	return strings.Trim(word, "0123456789") == ""
+}

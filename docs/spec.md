@@ -32,21 +32,21 @@ confirms the directory is absent; otherwise it remains an error. Listed workflow
 entries that cannot be inspected (non-file entries, invalid paths, unsupported or
 oversized content, or entries beyond the 100-workflow limit) are listed with
 their reason, and the check exits nonzero for incomplete coverage unless
-adoption is found. Files that GitHub would not run as workflows are ignored.
+provenance configuration is recognized. Files that GitHub would not run as workflows are ignored.
 Stop early when recognizable provenance configuration exists in any inspected
 workflow: official build-provenance actions,
 literal npm provenance publishing, explicit Docker provenance, or explicit PyPI
-attestations. Report "adopted", not "verified"; intentionally do not audit its
+attestations. Report "configured", not "verified"; intentionally do not audit its
 correctness, permissions or coverage of every publisher. This
-adoption heuristic accepts best-practice misses.
-SBOM-only configuration does not establish provenance adoption and must not
+recognition heuristic accepts best-practice misses.
+SBOM-only configuration does not establish provenance configuration and must not
 stop source retrieval or suppress publisher findings. This includes both
 `actions/attest-sbom` and unified `actions/attest` with `sbom-path`.
 The unified action's default provenance mode counts; a custom-predicate mode
 does not. Conditions are not evaluated: jobs and steps whose `if:` is literally
 false (`false` or `${{ false }}`) are ignored, and provenance configuration
-behind any other job or step condition is a review finding, not adoption.
-Without adoption evidence, report missing identifiable attestation paths for
+behind any other job or step condition is a review finding, not configuration.
+Without configuration evidence, report missing identifiable attestation paths for
 recognized publishers separately from unresolved scripts/actions/reusable workflows.
 Publisher-native provenance may exist and is not ruled out. Unknown scripts
 must not be treated as evidence that no publishing occurs. No recognized
@@ -56,20 +56,33 @@ the existing settings outcomes; review findings are informational and do not
 change the exit status. Enablement guidance is printed only for missing
 findings. Ordinary execution never invokes Copilot.
 
+The report leads with a one-line result (missing, configured, review only, or
+none recognized), then lists each missing finding with its workflow path and
+line, job and step name, the publishing command, a link to that line at the
+inspected commit, and a copyable fix: the job-scoped `id-token` and
+`attestations` permissions plus a pinned `actions/attest` step (or the
+publisher-native switch for npm and PyPI) and a `gh attestation verify`
+example. Literal `gh release` file arguments become the suggested subject; other
+subjects are placeholders to replace. Unresolved actions, reusable workflows and
+conditional configuration are listed as review findings. Run steps with no
+publishing signal are still never evidence of no publishing, but are counted
+rather than listed; `gh secure provenance --details` lists each one. Findings
+already reported in the output are not repeated as an error diagnostic.
+
 Attestation support is exclusively about enabling attestations, not verifying them. No
 code may resolve published artifacts, query registries or Actions
 run history, retrieve existing attestation bundles, or verify signatures.
 Artifact verification belongs to `gh attestation verify`.
 
 The explicit `gh secure provenance` command performs the same source-only
-adoption check. Publisher recognition covers Docker build/push, npm, PyPI,
+configuration check. Publisher recognition covers Docker build/push, npm, PyPI,
 crates.io, RubyGems and Maven configuration, plus shell `gh release create`
 and `gh release upload`. Release Actions remain generic review findings
 pending evidence-driven adapter selection. Actions uploads and caches alone
 are not distribution publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
-Repository-controlled workflow paths, job IDs, action references and suggested
-patch lines are printed with terminal control characters (C0, DEL, C1, ESC
+Repository-controlled workflow paths, job IDs, step names, commands, action
+references, skipped entries and suggested patch lines are printed with terminal control characters (C0, DEL, C1, ESC
 sequences), bidirectional formatting characters and invalid UTF-8 shown as
 visible escapes (patch CRLF line endings are kept); an escaped patch is flagged
 as not applicable verbatim.
@@ -80,14 +93,14 @@ when `push` is literally true or an `outputs` entry exports to a registry
 
 The separate configuration report does not change the six settings-check
 totals, five enablement groups, explicit feature-selector behavior or Bash
-shipping. Exit 0 means adoption was recognized, no publishers were recognized,
+shipping. Exit 0 means provenance configuration was recognized, no publishers were recognized,
 or only review findings remain in the inspected source; none of these is proof
 of no publishing. Missing findings, operational errors and cancellation exit 1.
 Invalid invocations exit 2.
 
 `gh secure provenance assist --workflow PATH --job ID --consent` explicitly
 consents to sending the full selected workflow file to GitHub Copilot via the
-Copilot CLI, using the user's Copilot allowance. Existing adoption anywhere skips assistance entirely.
+Copilot CLI, using the user's Copilot allowance. Existing configuration anywhere skips assistance entirely.
 Otherwise it requires a clean matching checkout at the inspected default-branch
 revision; it may run from the checkout root or any subdirectory, and locates the
 workflow from the Git worktree root. Copilot runs with no tools outside the checkout and proposes text;

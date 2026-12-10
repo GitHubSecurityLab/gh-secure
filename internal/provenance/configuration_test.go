@@ -30,6 +30,9 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 					Job:       "publish",
 					Publisher: fixtureBuildPush,
 					State:     "missing",
+					Kind:      KindOCI,
+					Step:      "Build and publish",
+					Line:      15,
 				},
 			},
 		},
@@ -42,36 +45,46 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 					Job:       "publish",
 					Publisher: fixtureBuildPush,
 					State:     "missing",
+					Kind:      KindOCI,
+					Step:      "Build and publish",
+					Line:      15,
 				},
 				{
 					Workflow:  ".github/workflows/unified-sbom.yml",
 					Job:       "publish",
 					Publisher: fixtureAttest,
 					State:     "review",
+					Step:      "Attest SBOM",
+					Line:      22,
 				},
 			},
 		},
 		{
-			name:     "provenance action establishes adoption",
+			name:     "provenance action is configured provenance",
 			fixtures: []string{"provenance.yml"},
 			want: []ConfigurationFinding{
 				{
 					Workflow:  ".github/workflows/provenance.yml",
 					Job:       "publish",
 					Publisher: fixtureAttest,
-					State:     "adopted",
+					State:     "configured",
+					Step:      "Attest build provenance",
+					Line:      22,
 				},
 			},
 		},
 		{
-			name:     "native npm provenance establishes adoption",
+			name:     "native npm provenance is configured provenance",
 			fixtures: []string{"npm-native.yml"},
 			want: []ConfigurationFinding{
 				{
 					Workflow:  ".github/workflows/npm-native.yml",
 					Job:       "publish",
 					Publisher: "npm publisher with --provenance",
-					State:     "adopted",
+					State:     "configured",
+					Step:      "Publish package",
+					Line:      17,
+					Command:   "npm publish --access public --provenance",
 				},
 			},
 		},
@@ -84,6 +97,7 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 					Job:       "publish",
 					Publisher: fixtureReusable,
 					State:     "review",
+					Line:      9,
 				},
 			},
 		},
@@ -99,7 +113,9 @@ func TestWorkflowDetectionFixtures(t *testing.T) {
 					Workflow:  ".github/workflows/provenance.yml",
 					Job:       "publish",
 					Publisher: fixtureAttest,
-					State:     "adopted",
+					State:     "configured",
+					Step:      "Attest build provenance",
+					Line:      22,
 				},
 			},
 		},
@@ -147,7 +163,7 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
     steps:
       - uses: actions/attest-build-provenance@v3
 `,
-			state: "adopted",
+			state: "configured",
 		},
 		{
 			name: "publisher without provenance",
@@ -195,7 +211,7 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
           push: true
           provenance: mode=max
 `,
-			state: "adopted",
+			state: "configured",
 		},
 		{
 			name: "gh release publication",
@@ -234,11 +250,6 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 			}
 			if len(findings) != 1 || findings[0].State != tt.state {
 				t.Fatalf("findings %+v, want state %s", findings, tt.state)
-			}
-			text, missing := RenderConfiguration(findings, strings.Repeat("a", 40))
-			if missing != (tt.state == StateMissing) || !strings.Contains(text, "no artifact signatures verified") ||
-				strings.Contains(text, "Guidance:") != missing {
-				t.Fatalf("missing %v: %s", missing, text)
 			}
 		})
 	}
@@ -307,7 +318,7 @@ func TestConditionalProvenanceIsNotAdoption(t *testing.T) {
     steps:
       - uses: actions/attest@v4
 `,
-			want: []string{StateAdopted},
+			want: []string{StateConfigured},
 		},
 	}
 	for _, tt := range tests {
@@ -398,7 +409,7 @@ func TestAdoptionStopsBeforeOtherJobs(t *testing.T) {
       - uses: actions/attest@v4
 `)
 	findings, err := CheckConfiguration(source, ".github/workflows/release.yml")
-	if err != nil || len(findings) != 1 || findings[0].State != "adopted" {
+	if err != nil || len(findings) != 1 || findings[0].State != StateConfigured {
 		t.Fatalf("findings %+v, error %v", findings, err)
 	}
 }
@@ -413,7 +424,7 @@ func TestWorkflowSourceAssessmentPreservesAdoptionPrecedence(t *testing.T) {
 `),
 	}
 	findings, err := CheckWorkflowSources(sources)
-	if err != nil || len(findings) != 1 || findings[0].State != "adopted" ||
+	if err != nil || len(findings) != 1 || findings[0].State != StateConfigured ||
 		findings[0].Workflow != ".github/workflows/z-adopted.yml" {
 		t.Fatalf("findings %+v, error %v", findings, err)
 	}
@@ -524,27 +535,6 @@ func TestProvenanceRecognitionBoundaries(t *testing.T) {
 	}
 }
 
-func TestRenderConfigurationEscapesRepositoryControlledText(t *testing.T) {
-	findings := []ConfigurationFinding{{
-		Workflow:  ".github/workflows/\x1b]8;;https://example.invalid\x07x.yml",
-		Job:       "ship\x1b[2J",
-		Publisher: "vendor/\x9b31mpublish\u202e@v1",
-		State:     StateMissing,
-		Detail:    "line\nbreak",
-	}}
-	text, _ := RenderConfiguration(findings, strings.Repeat("a", 40))
-	for _, raw := range []string{"\x1b", "\x07", "\x9b", "\u202e", "line\nbreak"} {
-		if strings.Contains(text, raw) {
-			t.Fatalf("raw control %q reached the terminal: %q", raw, text)
-		}
-	}
-	for _, visible := range []string{`\x1b]8;;https://example.invalid\x07`, `ship\x1b[2J`, `\x9b31m`, `\u202e`, `line\x0abreak`} {
-		if !strings.Contains(text, visible) {
-			t.Fatalf("missing visible escape %q: %s", visible, text)
-		}
-	}
-}
-
 func TestTerminalSafeKeepsPatchLayout(t *testing.T) {
 	safe, escaped := TerminalSafe("+  run: ok\n+\tkey: v")
 	if escaped || safe != "+  run: ok\n+\tkey: v" {
@@ -557,5 +547,100 @@ func TestTerminalSafeKeepsPatchLayout(t *testing.T) {
 	safe, escaped = TerminalSafe("+  name: \x1b]0;title\x07\r+ \xff\n")
 	if !escaped || safe != `+  name: \x1b]0;title\x07\x0d+ \xff`+"\n" {
 		t.Fatalf("unsafe patch rendered as %q", safe)
+	}
+}
+
+func TestFindingsLocateStepsForReaders(t *testing.T) {
+	source := []byte(`jobs:
+  release:
+    steps:
+      - name: Build
+        run: python -m build
+      - name: Create GitHub release
+        run: |
+          gh release create "v${VERSION}" dist/* \
+            --title "v${VERSION}" \
+            --generate-notes
+`)
+	findings, err := CheckConfiguration(source, ".github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ConfigurationFinding{
+		{
+			Workflow: ".github/workflows/release.yml", Job: "release", State: StateReview,
+			Step: "Build", Line: 4, Command: "python -m build", Unrecognized: true,
+		},
+		{
+			Workflow: ".github/workflows/release.yml", Job: "release", State: StateMissing, Kind: KindRelease,
+			Step: "Create GitHub release", Line: 6, Subjects: []string{"dist/*"},
+			Command: `gh release create "v${VERSION}" dist/* --title "v${VERSION}" --generate-notes`,
+		},
+	}
+	for i := range findings {
+		findings[i].Detail = ""
+	}
+	if !reflect.DeepEqual(findings, want) {
+		t.Fatalf("findings:\n%+v\nwant:\n%+v", findings, want)
+	}
+}
+
+func TestReleaseSubjectsAreLiteralFileArguments(t *testing.T) {
+	tests := []struct {
+		name, script string
+		want         []string
+	}{
+		{"files after the tag", `gh release create v1 dist/a.whl dist/b.tar.gz`, []string{"dist/a.whl", "dist/b.tar.gz"}},
+		{"value flags are not files", `gh release create v1 --title "One two" -n notes --target main dist/*`, []string{"dist/*"}},
+		{"display labels are dropped", `gh release upload v1 'app.zip#App bundle' --clobber`, []string{"app.zip"}},
+		{"continuations are joined", "gh release create v1 \\\n  app.zip", []string{"app.zip"}},
+		{"separators end the command", `gh release create v1 app.zip && echo done # out.zip`, []string{"app.zip"}},
+		{"redirect descriptors are not files", `gh release upload v1 dist/app.zip 2>&1`, []string{"dist/app.zip"}},
+		{"dynamic files give no guess", `gh release create v1 app.zip "$ASSET"`, nil},
+		{"no files", `gh release create v1 --generate-notes`, nil},
+		{"unterminated quote", `gh release create v1 "app.zip`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := releaseSubjects(tt.script); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("subjects %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReleaseRemedyKeepsReleasePermissionAndQuotesSubjects(t *testing.T) {
+	tests := []struct {
+		name     string
+		subjects []string
+		want     string
+	}{
+		{"glob is quoted for YAML", []string{"dist/*"}, `subject-path: "dist/*"` + "\n"},
+		{"several files use a block", []string{"a.zip", "b.zip"}, "subject-path: |\n        a.zip\n        b.zip\n"},
+		{"unknown files use a placeholder", nil, "subject-path: <path or glob of the files you publish>\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remedy := RemedyFor(ConfigurationFinding{Kind: KindRelease, Step: "Ship", Subjects: tt.subjects}, "o/r")
+			for _, want := range []string{"contents: write", "id-token: write", "attestations: write", AttestAction, tt.want} {
+				if !strings.Contains(remedy.Snippet, want) {
+					t.Fatalf("snippet lacks %q:\n%s", want, remedy.Snippet)
+				}
+			}
+			if !strings.Contains(remedy.Fix, `the "Ship" step`) || !strings.Contains(remedy.Verify, "--repo o/r") {
+				t.Fatalf("remedy %+v", remedy)
+			}
+		})
+	}
+}
+
+func TestBuildAndPublishStepsAreAttestedAfterward(t *testing.T) {
+	// cargo publish, mvn deploy and rake release build the files they upload,
+	// so an attest step placed before them would find nothing to attest.
+	for _, kind := range []string{KindCrate, KindMaven, KindGem} {
+		remedy := RemedyFor(ConfigurationFinding{Kind: kind, Step: "Publish"}, "o/r")
+		if !strings.Contains(remedy.Fix, `after the "Publish" step`) {
+			t.Fatalf("%s fix should follow the publish step: %s", kind, remedy.Fix)
+		}
 	}
 }

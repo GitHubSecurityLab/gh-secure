@@ -120,16 +120,16 @@ A workflow-first configuration check is added to normal unselected
 enablement, dry-run, and status, reported separately from the settings registry.
 `internal/github/workflows.go` resolves default-branch source to an immutable
 commit and `internal/provenance/configuration.go` discovers publication and
-attestation adoption without run or registry requests. Source retrieval stops
-at the first recognized provenance adoption evidence; this intentionally does not establish
+attestation configuration without run or registry requests. Source retrieval stops
+at the first recognized provenance configuration; this intentionally does not establish
 complete publisher coverage or validate best practices. Unexpanded scripts,
 actions and reusable workflows are review gaps. Configuration never establishes
 actual artifact provenance. Explicit feature selectors remain settings-only.
 SBOM-specific actions are not publishers and do not establish provenance
-adoption. The unified attestation action is recognized only in its default
+configuration. The unified attestation action is recognized only in its default
 provenance mode, not SBOM or custom-predicate mode. Discovery continues past
 SBOM-only workflow files.
-The explicit `provenance` command performs the same adoption check.
+The explicit `provenance` command performs the same configuration check.
 There is no deeper artifact-inspection path: run enumeration, registry
 resolution, attestation retrieval and cryptographic verification are outside
 the product's enablement scope. Verification belongs to `gh attestation verify`.
@@ -151,17 +151,23 @@ permissions; security-manager role discovery is deferred.
 
 Keep extension points concrete rather than introducing an ecosystem plugin
 framework. To add an ecosystem, update source-level publisher recognition in
-`workflow.go` and its enablement guidance. Add adoption recognition in
+`workflow.go` and its remedy in `guidance.go`. Add configuration recognition in
 `configuration.go` only when there is a known explicit attestation setting.
-Each addition needs fixtures for publishing configuration, explicit adoption
+Each addition needs fixtures for publishing configuration, explicit attestation
 and dynamic/unsupported inputs, without executing build scripts or resolving
 existing artifacts. Gradle and NuGet remain deferred; Dependabot's
 ecosystems with registries of record are a coverage roadmap, not a claim that
 dependency-update support implies provenance support.
 
-`CheckWorkflowSources` owns repository-wide adoption precedence and deterministic
-finding order; command handlers retrieve sources, render results and dispatch
-explicitly consented enablement assistance only when no adoption exists.
+`CheckWorkflowSources` owns repository-wide configuration precedence and deterministic
+finding order. Findings carry the step name, line and publishing command so
+readers can locate them; `RemedyFor` in `guidance.go` turns a missing finding
+into a job-scoped fix snippet. `internal/ui/provenance.go` renders the
+verdict-first report, collapsing unrecognized run steps unless `--details` is
+set. Command handlers retrieve sources, render results and dispatch
+explicitly consented enablement assistance only when no configuration exists.
+Failures already explained in the report are wrapped so `Execute` exits 1
+without repeating them as an error diagnostic.
 `AssistanceTarget` selects one static OCI publisher; `publisherSubject` extracts
 its configured image name. It does not resolve a tag or fetch a digest:
 the proposed step uses the publishing step's future `outputs.digest` expression.

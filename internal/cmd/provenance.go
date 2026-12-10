@@ -16,7 +16,7 @@ import (
 	"github.com/GitHubSecurityLab/gh-secure/internal/ui"
 )
 
-// NewWorkflowCheckHandler performs the default source-only adoption check.
+// NewWorkflowCheckHandler performs the default source-only configuration check.
 func NewWorkflowCheckHandler(streams ui.Streams, resolve func(context.Context, string) (repository.Target, error)) func(context.Context, StatusOptions) error {
 	check := NewProvenanceHandler(streams, resolve)
 	return func(ctx context.Context, options StatusOptions) error {
@@ -28,6 +28,8 @@ func NewWorkflowCheckHandler(streams ui.Streams, resolve func(context.Context, s
 type ProvenanceOptions struct {
 	Repository, Workflow, Job string
 	Assist, Consent, DryRun   bool
+	// Details lists every unrecognized run step instead of only counting them.
+	Details bool
 }
 
 func provenanceCommand(version string, repo *string, deps Dependencies) *cobra.Command {
@@ -54,12 +56,15 @@ func provenanceCommand(version string, repo *string, deps Dependencies) *cobra.C
 		}
 	}
 	parent := &cobra.Command{
-		Use: "provenance", Short: "Check workflow attestation adoption",
-		Long: "Read the default branch's workflows for recognizable build provenance attestation configuration.\n\n" +
+		Use: "provenance", Short: "Check whether workflows configure build provenance attestations",
+		Long: "Read the default branch's workflows for publishing steps and recognizable build provenance attestation configuration.\n\n" +
+			"Each publishing step without an attestation is reported with its location and a suggested fix. " +
+			"Run steps that aren't recognized as publishing are counted; --details lists them.\n\n" +
 			"The check changes no files and does not verify published artifacts; use gh attestation verify for that.",
 		Version: version, RunE: execute(false),
 	}
-	parent.PersistentFlags().BoolVarP(&options.DryRun, "dry-run", "n", false, "Inspect workflow configuration only; never invoke Copilot or edit files")
+	parent.PersistentFlags().BoolVarP(&options.DryRun, "dry-run", "n", false, "Never invoke Copilot; the check itself never changes anything")
+	parent.Flags().BoolVar(&options.Details, "details", false, "List every run step that isn't recognized as publishing")
 	assist := &cobra.Command{
 		Use: "assist", Short: "Print an unapplied Copilot-assisted attestation enablement patch",
 		Long: "Suggest attestation steps for a supported Docker publishing job and print a patch for you to review and apply.\n\n" +
@@ -103,14 +108,13 @@ func NewProvenanceHandler(
 			return fmt.Errorf("workflow attestation configuration: %w", err)
 		}
 		if scan.Absent {
-			_, err = fmt.Fprint(streams.Out, provenance.RenderAbsentWorkflows(scan))
-			return err
+			return streams.RenderProvenance(ui.ProvenanceReport{Target: target, Scan: scan})
 		}
 		findings, err := provenance.CheckWorkflowSources(scan.Sources)
 		if err != nil {
 			return err
 		}
-		return handleWorkflowSources(ctx, streams, options, target.Owner+"/"+target.Name, scan, findings)
+		return handleWorkflowSources(ctx, streams, options, target, scan, findings)
 	}
 }
 
@@ -121,32 +125,38 @@ var errMissingProvenance = errors.New("workflow attestation configuration is mis
 // errIncompleteCoverage reports workflow entries that were not inspected.
 var errIncompleteCoverage = errors.New("some workflow entries were not inspected; publication coverage is incomplete")
 
-func handleWorkflowSources(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo string, scan provenance.WorkflowScan, findings []provenance.ConfigurationFinding) error {
-	text, missing := provenance.RenderConfiguration(findings, scan.SHA)
-	if _, err := fmt.Fprint(streams.Out, text); err != nil {
+func handleWorkflowSources(ctx context.Context, streams ui.Streams, options ProvenanceOptions, target repository.Target, scan provenance.WorkflowScan, findings []provenance.ConfigurationFinding) error {
+	report := ui.ProvenanceReport{Target: target, Scan: scan, Findings: findings, Details: options.Details}
+	if err := streams.RenderProvenance(report); err != nil {
 		return err
 	}
-	if provenance.Adopted(findings) {
-		// Adoption anywhere means no enablement work, including no model invocation.
+	if provenance.Configured(findings) {
+		// Configuration anywhere means no enablement work, including no model invocation.
 		return nil
-	}
-	if _, err := fmt.Fprint(streams.Out, provenance.RenderSkipped(scan.Skipped)); err != nil {
-		return err
 	}
 	var coverage error
 	if len(scan.Skipped) > 0 {
-		coverage = errIncompleteCoverage
+		coverage = reportedError{errIncompleteCoverage}
 	}
 	if len(findings) == 0 {
 		return coverage
 	}
 	if options.Assist && !options.DryRun {
-		return suggestWorkflowPatch(ctx, streams, options, repo, scan.SHA, scan.Sources)
+		return suggestWorkflowPatch(ctx, streams, options, target.Owner+"/"+target.Name, scan.SHA, scan.Sources)
 	}
-	if missing {
-		return errors.Join(errMissingProvenance, coverage)
+	if hasMissing(findings) {
+		return errors.Join(reportedError{errMissingProvenance}, coverage)
 	}
 	return coverage
+}
+
+func hasMissing(findings []provenance.ConfigurationFinding) bool {
+	for _, f := range findings {
+		if f.State == provenance.StateMissing {
+			return true
+		}
+	}
+	return false
 }
 
 func suggestWorkflowPatch(ctx context.Context, streams ui.Streams, options ProvenanceOptions, repo, sha string, sources map[string][]byte) error {
