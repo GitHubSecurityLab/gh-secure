@@ -12,51 +12,96 @@ import (
 )
 
 type workflow struct {
-	Env  map[string]string `yaml:"env"`
-	Jobs map[string]job    `yaml:"jobs"`
+	Env      map[string]string `yaml:"env"`
+	Defaults defaults          `yaml:"defaults"`
+	Jobs     map[string]job    `yaml:"jobs"`
+}
+
+type defaults struct {
+	Run struct {
+		WorkingDirectory string `yaml:"working-directory"`
+	} `yaml:"run"`
 }
 
 type job struct {
-	If    string            `yaml:"if"`
-	Uses  string            `yaml:"uses"`
-	Env   map[string]string `yaml:"env"`
-	Steps []step            `yaml:"steps"`
+	If       string            `yaml:"if"`
+	Uses     string            `yaml:"uses"`
+	Env      map[string]string `yaml:"env"`
+	Defaults defaults          `yaml:"defaults"`
+	Steps    []step            `yaml:"steps"`
 	// Line is the 1-based line of the job's first key, or 0 when unknown.
 	Line int `yaml:"-"`
 }
 
-// UnmarshalYAML records where the job's definition starts.
-func (j *job) UnmarshalYAML(node *yaml.Node) error {
-	type plain job
-	var decoded plain
-	if err := node.Decode(&decoded); err != nil {
-		return err
-	}
-	*j = job(decoded)
-	j.Line = node.Line
-	return nil
-}
-
 type step struct {
-	Name string            `yaml:"name"`
-	If   string            `yaml:"if"`
-	Uses string            `yaml:"uses"`
-	Run  string            `yaml:"run"`
-	With map[string]string `yaml:"with"`
-	Env  map[string]string `yaml:"env"`
+	ID               string            `yaml:"id"`
+	Name             string            `yaml:"name"`
+	If               string            `yaml:"if"`
+	Uses             string            `yaml:"uses"`
+	Run              string            `yaml:"run"`
+	WorkingDirectory string            `yaml:"working-directory"`
+	With             map[string]string `yaml:"with"`
+	Env              map[string]string `yaml:"env"`
 	// Line is the 1-based line where the step starts, or 0 when unknown.
 	Line int `yaml:"-"`
 }
 
-// UnmarshalYAML records where the step starts so findings can link to it.
-func (s *step) UnmarshalYAML(node *yaml.Node) error {
-	type plain step
-	var decoded plain
-	if err := node.Decode(&decoded); err != nil {
-		return err
+// decodeWorkflow decodes with one decoder, so yaml.v3's alias expansion limit
+// and duplicate-key checks apply to the whole document, then records job and
+// step lines from the parsed node tree.
+func decodeWorkflow(data []byte) (workflow, error) {
+	var w workflow
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return w, err
 	}
-	*s = step(decoded)
-	s.Line = node.Line
+	if len(document.Content) == 0 {
+		return w, nil
+	}
+	if err := document.Decode(&w); err != nil {
+		return w, err
+	}
+	jobs := mappingValue(document.Content[0], "jobs")
+	if jobs == nil {
+		return w, nil
+	}
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		key, node := jobs.Content[i].Value, resolveAlias(jobs.Content[i+1])
+		j, ok := w.Jobs[key]
+		if !ok {
+			continue
+		}
+		j.Line = node.Line
+		if steps := mappingValue(node, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
+			for k, item := range steps.Content {
+				if k < len(j.Steps) {
+					j.Steps[k].Line = resolveAlias(item).Line
+				}
+			}
+		}
+		w.Jobs[key] = j
+	}
+	return w, nil
+}
+
+func resolveAlias(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node
+}
+
+// mappingValue returns the value of key in a mapping node, or nil.
+func mappingValue(node *yaml.Node, key string) *yaml.Node {
+	node = resolveAlias(node)
+	if node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return resolveAlias(node.Content[i+1])
+		}
+	}
 	return nil
 }
 

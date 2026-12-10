@@ -23,7 +23,7 @@ internal/github/            authenticated REST adapter, DTOs, endpoint error map
                             default-branch workflow retrieval
 internal/security/          feature registry, inspection, feature planning/apply/results
 internal/ui/                terminal streams, confirmations, human-readable rendering
-internal/provenance/        workflow publisher/attestation detection, findings rendering,
+internal/provenance/        workflow publisher/attestation detection, fix guidance,
                             consented Copilot patch suggestions (testdata/ holds
                             workflow fixtures)
 docs/                       specification, architecture decisions, task records, release guide
@@ -164,7 +164,9 @@ finding order. Findings carry the step name, line and publishing command so
 readers can locate them; `RemedyFor` in `guidance.go` turns a missing finding
 into a job-scoped fix snippet. `internal/ui/provenance.go` renders the
 verdict-first report, collapsing unrecognized run steps unless `--details` is
-set. Command handlers retrieve sources, render results and dispatch
+set, and offering `provenance assist` only for jobs `AssistanceTarget` accepts.
+Workflows decode once through `decodeWorkflow` so YAML alias limits apply to the
+whole document. Command handlers retrieve sources, render results and dispatch
 explicitly consented enablement assistance only when no configuration exists.
 Failures already explained in the report are wrapped so `Execute` exits 1
 without repeating them as an error diagnostic.

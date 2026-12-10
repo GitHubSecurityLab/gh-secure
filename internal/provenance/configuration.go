@@ -3,9 +3,8 @@ package provenance
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // ConfigurationFinding concerns source configuration, never a published digest.
@@ -28,6 +27,11 @@ type ConfigurationFinding struct {
 	Command string
 	// Subjects are literal file arguments of a gh release create/upload command.
 	Subjects []string
+	// StepID is the id guidance uses to read an image publisher's outputs: the
+	// step's own id, or one unused in its job when NewStepID is set. It is
+	// empty when the step's id can't be referenced as steps.<id>.
+	StepID    string
+	NewStepID bool
 	// Unrecognized marks a run step with no publishing signal. It still might
 	// publish, so it is never evidence of no publishing; renderers may count these.
 	Unrecognized bool
@@ -36,8 +40,8 @@ type ConfigurationFinding struct {
 // AttestationConfiguration recognizes provenance adoption, not complete coverage.
 // SBOM and custom-predicate attestations do not establish provenance adoption.
 func AttestationConfiguration(data []byte, file string) (ConfigurationFinding, bool) {
-	var w workflow
-	if yaml.Unmarshal(data, &w) != nil {
+	w, err := decodeWorkflow(data)
+	if err != nil {
 		return ConfigurationFinding{}, false
 	}
 	return workflowAdoption(w, file)
@@ -130,8 +134,8 @@ func CheckWorkflowSources(sources map[string][]byte) ([]ConfigurationFinding, er
 
 // CheckConfiguration performs no execution, registry lookup, or run enumeration.
 func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error) {
-	var w workflow
-	if err := yaml.Unmarshal(data, &w); err != nil {
+	w, err := decodeWorkflow(data)
+	if err != nil {
 		return nil, fmt.Errorf("%s: unsupported workflow YAML", DisplayField(file))
 	}
 	if adopted, ok := workflowAdoption(w, file); ok {
@@ -158,7 +162,7 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 			if neverRuns(s.If) {
 				continue
 			}
-			finding, relevant := stepConfiguration(s)
+			finding, relevant := stepConfiguration(s, j, w)
 			if !relevant {
 				continue
 			}
@@ -184,7 +188,7 @@ func hasConditionalProvenance(j job) bool {
 	return false
 }
 
-func stepConfiguration(s step) (ConfigurationFinding, bool) {
+func stepConfiguration(s step, j job, w workflow) (ConfigurationFinding, bool) {
 	finding := ConfigurationFinding{Publisher: s.Uses, State: StateReview, Step: s.Name, Line: s.Line}
 	if stepDeclaresProvenance(s) {
 		finding.Publisher, finding.Command = provenanceLabel(s), commandLine(s.Run, KindNPM)
@@ -207,8 +211,11 @@ func stepConfiguration(s step) (ConfigurationFinding, bool) {
 		finding.Detail = "mentions publishing or deploying but isn't a recognized publisher; check whether it publishes anything"
 	case kind != "":
 		finding.State, finding.Kind = StateMissing, kind
-		if kind == KindRelease {
+		switch {
+		case kind == KindRelease && !relocated(s, j, w):
 			finding.Subjects = releaseSubjects(s.Run)
+		case kind == KindOCI:
+			finding.StepID, finding.NewStepID = outputStepID(s, j)
 		}
 		finding.Detail = "recognized " + kind + " publisher has no attestation step; publisher-native provenance configured elsewhere isn't detected"
 	case s.Uses != "" && !nonPublishingAction(s.Uses):
@@ -220,6 +227,26 @@ func stepConfiguration(s step) (ConfigurationFinding, bool) {
 		return ConfigurationFinding{}, false
 	}
 	return finding, true
+}
+
+// outputStepID names the id guidance uses to read the step's outputs: its own,
+// or else one that no other step in the job uses.
+func outputStepID(s step, j job) (string, bool) {
+	if s.ID != "" {
+		if regexpID(s.ID) {
+			return s.ID, false
+		}
+		return "", false
+	}
+	used := make(map[string]bool)
+	for _, other := range j.Steps {
+		used[strings.ToLower(other.ID)] = true
+	}
+	id := "build"
+	for n := 2; used[id]; n++ {
+		id = "build-" + strconv.Itoa(n)
+	}
+	return id, true
 }
 
 type registryPush int

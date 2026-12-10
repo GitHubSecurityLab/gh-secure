@@ -20,6 +20,9 @@ import (
 // AttestAction pins the reviewed provenance action for generated suggestions.
 const AttestAction = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
 
+// AttestActionVersion is the release tag of the commit AttestAction pins.
+const AttestActionVersion = "v4.2.2"
+
 // AttestStepName is the only display name a suggested attestation step may use.
 const AttestStepName = "Attest build provenance"
 
@@ -64,6 +67,17 @@ func AssistanceTarget(data []byte, file, jobID, sha, repo string) (WorkflowTarge
 		return target, errors.New("no supported OCI publisher; use manual attestation guidance for package or release workflows")
 	}
 	return target, nil
+}
+
+// AssistAvailable reports whether assist would accept the job in this source,
+// so guidance offers it only where it can draft a change.
+func AssistAvailable(data []byte, file, jobID, sha, repo string) bool {
+	target, err := AssistanceTarget(data, file, jobID, sha, repo)
+	if err != nil {
+		return false
+	}
+	_, err = assistanceSubject(data, target, repo)
+	return err == nil
 }
 
 // Suggestion is a validated, unapplied workflow replacement.

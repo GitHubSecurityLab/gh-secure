@@ -290,7 +290,7 @@ func TestReviewFindingsAreInformational(t *testing.T) {
 		[]provenance.ConfigurationFinding{{State: provenance.StateReview}, {
 			State: provenance.StateMissing, Kind: provenance.KindOCI, Publisher: "docker/build-push-action@v6",
 		}})
-	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "GitHub Copilot via the Copilot CLI") {
+	if !errors.Is(err, errMissingProvenance) || !strings.Contains(output.String(), "Fix:") {
 		t.Fatalf("output %s error %v", output.String(), err)
 	}
 }
@@ -325,5 +325,30 @@ func TestPatchPreviewEscapesTerminalControls(t *testing.T) {
 	if strings.ContainsAny(out.String(), "\x1b\x07") || !strings.Contains(out.String(), `\x1b]52;c;ZXZpbA==\x07`) ||
 		!strings.Contains(errOut.String(), "cannot be applied verbatim") {
 		t.Fatalf("out %q err %q", out.String(), errOut.String())
+	}
+}
+
+func TestDetailsFlagListsUnrecognizedSteps(t *testing.T) {
+	var details bool
+	code, _, errOut := execute(t, []string{"provenance", "--details"}, Dependencies{
+		Provenance: func(_ context.Context, options ProvenanceOptions) error {
+			details = options.Details
+			return nil
+		},
+	})
+	if code != 0 || !details {
+		t.Fatalf("exit %d details %v: %s", code, details, errOut)
+	}
+	findings := []provenance.ConfigurationFinding{{
+		Workflow: ".github/workflows/ci.yml", Job: "test", Command: "pytest",
+		State: provenance.StateReview, Unrecognized: true,
+	}}
+	for _, listed := range []bool{false, true} {
+		var output bytes.Buffer
+		err := handleWorkflowSources(t.Context(), ui.Streams{Out: &output}, ProvenanceOptions{Details: listed},
+			testTarget, provenance.WorkflowScan{SHA: strings.Repeat("a", 40)}, findings)
+		if err != nil || strings.Contains(output.String(), "pytest") != listed {
+			t.Fatalf("details %v output %s error %v", listed, output.String(), err)
+		}
 	}
 }

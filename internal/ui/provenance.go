@@ -18,8 +18,8 @@ const (
 	reviewCaveat      = "These don't fail the check."
 	unrecognizedNote  = "gh secure doesn't read scripts, so it can't rule them out."
 	assistDisclosure  = "sends the full workflow file to GitHub Copilot via the Copilot CLI and prints a patch for you to review"
-	detailsCommand    = "gh secure provenance --details --repo "
-	assistCommand     = "gh secure provenance assist --workflow %s --job %s --consent"
+	detailsCommand    = "provenance --details --repo %s"
+	assistCommand     = "provenance assist --repo %s --workflow %s --job %s --consent"
 	shellSafe         = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-"
 	snippetIndent     = "      "
 	findingIndent     = "    "
@@ -103,6 +103,9 @@ func (s Streams) RenderProvenance(report ProvenanceReport) error {
 
 func (s Streams) provenanceHeader(text *strings.Builder, report ProvenanceReport) {
 	repo := repositoryReference(report.Target)
+	if host := provenance.EnterpriseHost(report.Target.Host); host != "" {
+		repo = host + "/" + repo
+	}
 	commit := provenance.ShortSHA(report.Scan.SHA)
 	// Status and enablement print this report after their own.
 	text.WriteString("\n")
@@ -158,8 +161,7 @@ func (s Streams) renderConfigured(text *strings.Builder, report ProvenanceReport
 }
 
 func (s Streams) renderMissing(text *strings.Builder, report ProvenanceReport, f provenance.ConfigurationFinding) {
-	repo := repositoryReference(report.Target)
-	remedy := provenance.RemedyFor(f, repo)
+	remedy := provenance.RemedyFor(f, repositoryReference(report.Target), provenance.EnterpriseHost(report.Target.Host))
 	text.WriteString("\n")
 	s.findingLocation(text, f)
 	s.findingField(text, "Publishes", remedy.What)
@@ -172,9 +174,10 @@ func (s Streams) renderMissing(text *strings.Builder, report ProvenanceReport, f
 	for _, line := range strings.Split(strings.TrimRight(remedy.Snippet, "\n"), "\n") {
 		fmt.Fprintf(text, "%s%s\n", snippetIndent, line)
 	}
-	if remedy.Assist {
-		fmt.Fprintf(text, "\n%sOr draft it with Copilot (%s):\n%s"+assistCommand+"\n", findingIndent, assistDisclosure,
-			snippetIndent, shellArgument(f.Workflow), shellArgument(f.Job))
+	if assistAvailable(report, f) {
+		fmt.Fprintf(text, "\n%sOr draft it with Copilot (%s):\n%s%s\n", findingIndent, assistDisclosure, snippetIndent,
+			ghSecure(report.Target, assistCommand, shellArgument(repositoryReference(report.Target)),
+				shellArgument(f.Workflow), shellArgument(f.Job)))
 	}
 	if remedy.Verify != "" {
 		fmt.Fprintf(text, "\n%sAfter the next release, check a published artifact:\n%s%s\n", findingIndent, snippetIndent, remedy.Verify)
@@ -211,7 +214,8 @@ func (s Streams) renderUnrecognized(text *strings.Builder, report ProvenanceRepo
 		plural(len(steps), other+"run step", other+"run steps"), unrecognizedNote)
 	if !report.Details {
 		s.note(text, summary+" List them with:")
-		fmt.Fprintf(text, "%s%s%s\n", findingIndent, detailsCommand, repositoryReference(report.Target))
+		fmt.Fprintf(text, "%s%s\n", findingIndent,
+			ghSecure(report.Target, detailsCommand, shellArgument(repositoryReference(report.Target))))
 		return
 	}
 	s.note(text, summary)
@@ -296,7 +300,25 @@ func blobURL(report ProvenanceReport, f provenance.ConfigurationFinding) string 
 }
 
 func repositoryReference(target repository.Target) string {
-	return provenance.RepositoryReference(target.Host, target.Owner, target.Name)
+	return provenance.RepositoryReference(target.Owner, target.Name)
+}
+
+// ghSecure formats a gh secure subcommand for target. gh secure takes the
+// host from GH_HOST, so commands for other hosts set it.
+func ghSecure(target repository.Target, format string, args ...any) string {
+	command := "gh secure " + fmt.Sprintf(format, args...)
+	if host := provenance.EnterpriseHost(target.Host); host != "" {
+		command = "GH_HOST=" + shellArgument(host) + " " + command
+	}
+	return command
+}
+
+// assistAvailable reports whether assist accepts the finding's job, judged
+// from the same default-branch source the report describes.
+func assistAvailable(report ProvenanceReport, f provenance.ConfigurationFinding) bool {
+	source, ok := report.Scan.Sources[f.Workflow]
+	return ok && provenance.AssistAvailable(source, f.Workflow, f.Job, report.Scan.SHA,
+		report.Target.Owner+"/"+report.Target.Name)
 }
 
 func plural(count int, singular, many string) string {

@@ -65,23 +65,38 @@ var releaseValueFlags = map[string]bool{
 	"--target": true, "-R": true, "--repo": true, "--discussion-category": true, "--notes-start-tag": true,
 }
 
-// releaseSubjects returns the literal file arguments of the first
-// gh release create/upload command in script. It returns nil when there are
-// none or any file is dynamic, so callers never present a partial guess.
+// changesDirectory matches a cd or pushd command, after which relative paths
+// in a script are no longer relative to the repository root.
+var changesDirectory = regexp.MustCompile(`(?:^|[\s;&|(])(?:cd|pushd)(?:[\s;&|)]|$)`)
+
+// relocated reports whether relative paths in the step's script might not be
+// relative to the repository root, where actions/attest resolves subject paths.
+func relocated(s step, j job, w workflow) bool {
+	return s.WorkingDirectory != "" || j.Defaults.Run.WorkingDirectory != "" ||
+		w.Defaults.Run.WorkingDirectory != "" || changesDirectory.MatchString(s.Run)
+}
+
+// releaseSubjects returns the literal file arguments of the script's only
+// gh release create/upload command. It returns nil whenever it can't read
+// them with confidence, so callers show a placeholder rather than a guess.
 func releaseSubjects(script string) []string {
 	script = strings.ReplaceAll(script, "\\\n", " ")
-	for _, line := range strings.Split(script, "\n") {
-		location := ghReleaseCommand.FindStringIndex(line)
-		if location == nil {
-			continue
-		}
-		words, ok := shellWords(line[location[1]:])
-		if !ok {
-			return nil
-		}
-		return releaseFiles(words)
+	commands := ghReleaseCommand.FindAllStringIndex(script, -1)
+	if len(commands) != 1 {
+		return nil
 	}
-	return nil
+	end := commands[0][1]
+	// The match can consume the character after "create" or "upload"; a
+	// separator or newline there means no arguments follow on this line.
+	if strings.ContainsAny(script[end-1:end], ";&|\n") {
+		return nil
+	}
+	line, _, _ := strings.Cut(script[end:], "\n")
+	words, ok := shellWords(line)
+	if !ok {
+		return nil
+	}
+	return releaseFiles(words)
 }
 
 func releaseFiles(words []string) []string {
@@ -90,6 +105,9 @@ func releaseFiles(words []string) []string {
 	for i := 0; i < len(words); i++ {
 		word := words[i]
 		if strings.HasPrefix(word, "-") {
+			if shortValueCluster(word) {
+				return nil
+			}
 			if releaseValueFlags[word] {
 				i++
 			}
@@ -101,7 +119,7 @@ func releaseFiles(words []string) []string {
 		}
 		// gh accepts "file#display label"; only the file is a subject.
 		file, _, _ := strings.Cut(word, "#")
-		if file == "" || strings.ContainsAny(file, "$`") {
+		if !literalSubject(file) {
 			return nil
 		}
 		files = append(files, file)
@@ -109,9 +127,23 @@ func releaseFiles(words []string) []string {
 	return files
 }
 
+// shortValueCluster reports combined short flags such as -dt, or a short flag
+// with an attached value, when one of them takes a value this parser would misplace.
+func shortValueCluster(word string) bool {
+	return len(word) > 2 && word[1] != '-' && strings.ContainsAny(word[1:], "tnFR")
+}
+
+// literalSubject accepts a file argument that the shell passes unchanged and
+// that can be written into a YAML block scalar and shown without escaping.
+// Line and paragraph separators would end a block scalar line in YAML.
+func literalSubject(file string) bool {
+	return file != "" && !strings.ContainsAny(file, "$`{~\u2028\u2029") && DisplayField(file) == file
+}
+
 // shellWords splits the arguments that follow a command, stopping at the
 // first unquoted command separator or comment. Quoted text keeps $ so dynamic
-// values remain detectable. It reports false for unterminated quotes.
+// values remain detectable. It reports false for unterminated quotes, escapes
+// and redirections, whose effect on the arguments it doesn't model.
 func shellWords(text string) ([]string, bool) {
 	var words []string
 	var word strings.Builder
@@ -119,6 +151,8 @@ func shellWords(text string) ([]string, bool) {
 	var quote rune
 	for _, r := range text {
 		switch {
+		case r == '\\' && quote != '\'':
+			return nil, false
 		case quote != 0:
 			if r == quote {
 				quote = 0
@@ -132,8 +166,10 @@ func shellWords(text string) ([]string, bool) {
 				words, inWord = append(words, word.String()), false
 				word.Reset()
 			}
-		case strings.ContainsRune(";&|<>", r) || (r == '#' && !inWord):
-			if inWord && !fileDescriptor(r, word.String()) {
+		case r == '<' || r == '>':
+			return nil, false
+		case strings.ContainsRune(";&|", r) || (r == '#' && !inWord):
+			if inWord {
 				words = append(words, word.String())
 			}
 			return words, true
@@ -149,13 +185,4 @@ func shellWords(text string) ([]string, bool) {
 		words = append(words, word.String())
 	}
 	return words, true
-}
-
-// fileDescriptor reports whether word is the descriptor of an attached
-// redirection such as 2>&1, which is not a command argument.
-func fileDescriptor(next rune, word string) bool {
-	if next != '<' && next != '>' {
-		return false
-	}
-	return strings.Trim(word, "0123456789") == ""
 }
