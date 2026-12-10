@@ -231,10 +231,14 @@ func TestHelpDescribesRegistryAndStatusFlags(t *testing.T) {
 			t.Errorf("help missing feature %v", feature)
 		}
 	}
-	for _, text := range []string{"--yes", "--dry-run", "--repo", "--version", "--help", "confirms every change before writing", "active rulesets"} {
+	for _, text := range []string{"--yes", "--dry-run", "--repo", "--version", "--help", "confirms every change before writing", "active rulesets", "Artifact Attestations", "gh secure provenance"} {
 		if !strings.Contains(rootHelp, text) {
 			t.Errorf("help missing %q", text)
 		}
+	}
+	_, provenanceHelp, _ := execute(t, []string{"provenance", "--help"}, Dependencies{})
+	if !strings.Contains(provenanceHelp, "Artifact Attestations") {
+		t.Errorf("provenance help does not name Artifact Attestations: %s", provenanceHelp)
 	}
 	_, statusHelp, _ := execute(t, []string{"status", "--help"}, Dependencies{})
 	if strings.Contains(statusHelp, "--yes") || strings.Contains(statusHelp, "--dry-run") {

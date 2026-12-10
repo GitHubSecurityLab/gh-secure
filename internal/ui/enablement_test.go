@@ -10,12 +10,12 @@ import (
 	"github.com/GitHubSecurityLab/gh-secure/internal/security"
 )
 
-// TestFeatureGuidanceCoversRegistry keeps every registered feature's plan
-// explanation and documentation link from rendering blank.
+// TestFeatureGuidanceCoversRegistry keeps every registered feature's title from
+// rendering blank.
 func TestFeatureGuidanceCoversRegistry(t *testing.T) {
 	for _, feature := range security.Features() {
 		guidance := featureGuidance[feature.Name]
-		if guidance.title == "" || guidance.why == "" || guidance.docs == "" {
+		if guidance.title == "" {
 			t.Errorf("feature %q lacks guidance: %+v", feature.Name, guidance)
 		}
 	}
@@ -38,8 +38,11 @@ func TestRenderTerminalDryRun(t *testing.T) {
 	if err := streams.RenderPlan([]security.FeaturePlan{plan}, true); err != nil {
 		t.Fatal(err)
 	}
-	assertOutputContains(t, out.String(), strings.Repeat("═", 40)+"\x1b[0m", "DRY RUN", "1/1 · Private Vulnerability Reporting",
-		"Private vulnerability reporting\n    \x1b[33mwould enable if approved\x1b[0m", "Current state:\x1b[0m \x1b[33mdisabled\x1b[0m")
+	assertOutputContains(t, out.String(), strings.Repeat("═", 40)+"\x1b[0m", "DRY RUN", "Security Features to Configure",
+		"\x1b[32m▶\x1b[0m \x1b[1mPrivate Vulnerability Reporting (vr)\x1b[0m  — Allow private vulnerability reports",
+		"\x1b[2mImmutable Releases (ir)               — skipped\x1b[0m",
+		"\x1b[33m▶\x1b[0m Private vulnerability reporting \x1b[2m(vr)\x1b[0m\n    \x1b[33mdisabled\x1b[0m → \x1b[33mwould enable\x1b[0m",
+		"1 to enable", "Learn more: "+securityFeaturesDocs)
 
 	out.Reset()
 	result := security.EnablementResult{

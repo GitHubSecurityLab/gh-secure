@@ -54,14 +54,15 @@ func provenanceCommand(version string, repo *string, deps Dependencies) *cobra.C
 		}
 	}
 	parent := &cobra.Command{
-		Use: "provenance", Short: "Check workflow attestation adoption",
-		Long: "Read the default branch's workflows for recognizable build provenance attestation configuration.\n\n" +
-			"The check changes no files and does not verify published artifacts; use gh attestation verify for that.",
+		Use: "provenance", Short: "Check workflows for Artifact Attestations (build provenance)",
+		Long: "Check Artifact Attestations adoption: read the default branch's workflows for recognizable build provenance attestation configuration.\n\n" +
+			"The check changes no files and does not verify published artifacts; use gh attestation verify for that.\n\n" +
+			"Docs: " + artifactAttestationsDocs,
 		Version: version, RunE: execute(false),
 	}
 	parent.PersistentFlags().BoolVarP(&options.DryRun, "dry-run", "n", false, "Inspect workflow configuration only; never invoke Copilot or edit files")
 	assist := &cobra.Command{
-		Use: "assist", Short: "Print an unapplied Copilot-assisted attestation enablement patch",
+		Use: "assist", Short: "Print an unapplied Copilot-assisted Artifact Attestations patch",
 		Long: "Suggest attestation steps for a supported Docker publishing job and print a patch for you to review and apply.\n\n" +
 			"Run inside a clean checkout of the repository, at its root or any subdirectory. --workflow is the workflow path " +
 			"from the repository root, such as .github/workflows/release.yml; --job is the job's key under jobs: in that file.\n\n" +
@@ -116,6 +117,8 @@ func NewProvenanceHandler(
 
 // errMissingProvenance reports recognized publishers without provenance.
 // Review findings alone are informational and do not fail the check.
+const artifactAttestationsDocs = "https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations"
+
 var errMissingProvenance = errors.New("workflow attestation configuration is missing for recognized publishers")
 
 // errIncompleteCoverage reports workflow entries that were not inspected.

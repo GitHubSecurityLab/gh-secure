@@ -9,42 +9,22 @@ import (
 	"github.com/GitHubSecurityLab/gh-secure/internal/security"
 )
 
-// featureGuidance explains why each feature matters and where to learn more.
+// securityFeaturesDocs explains every feature and links to its product documentation.
+const securityFeaturesDocs = "https://github.com/GitHubSecurityLab/gh-secure#security-features"
+
+// featureGuidance names each feature and flags side effects to weigh before approving.
 var featureGuidance = map[security.Feature]struct {
-	title string
-	why   string
-	docs  string
+	title  string
+	caveat string
 }{
-	security.BranchProtection: {
-		"Branch Protection",
-		"Blocks force pushes and deletions and requires a reviewed pull request before changes reach the default branch.",
-		"https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches",
-	},
-	security.VulnerabilityReporting: {
-		"Private Vulnerability Reporting",
-		"Gives researchers and users a private path to report vulnerabilities before they are public.",
-		"https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability",
-	},
-	security.SecretScanning: {
-		"Secret Scanning",
-		"Push protection blocks pushes that contain supported secrets such as API keys and tokens.",
-		"https://docs.github.com/code-security/secret-scanning/about-secret-scanning",
-	},
-	security.Dependabot: {
-		"Dependabot",
-		"Alerts on dependencies with known vulnerabilities and opens pull requests that update them. Version updates are not configured.",
-		"https://docs.github.com/en/code-security/getting-started/dependabot-quickstart-guide",
-	},
-	security.CodeScanning: {
-		"Code Scanning (CodeQL)",
-		"CodeQL default setup detects common vulnerabilities in code and pull requests.",
-		"https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning",
-	},
+	security.BranchProtection:       {title: "Branch Protection"},
+	security.VulnerabilityReporting: {title: "Private Vulnerability Reporting"},
+	security.SecretScanning:         {title: "Secret Scanning"},
+	security.Dependabot:             {title: "Dependabot"},
+	security.CodeScanning:           {title: "Code Scanning (CodeQL)"},
 	security.ImmutableReleases: {
-		"Immutable Releases",
-		"Locks the tag and assets of each release once it is published, so they cannot be swapped or tampered with. " +
-			"Applies to future releases; workflows that upload assets after publishing must draft, attach assets, then publish.",
-		"https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases",
+		title:  "Immutable Releases",
+		caveat: "release workflows that upload assets after publishing must create a draft, attach assets, then publish",
 	},
 }
 
@@ -65,97 +45,294 @@ func (s Streams) RenderPreflight(repo repository.Repository) error {
 	}
 }
 
-// RenderPlan explains each selected feature and the action planned for each setting.
+// RenderPlan lists one row per setting, then notes to weigh before approving.
 func (s Streams) RenderPlan(plans []security.FeaturePlan, dryRun bool) error {
 	var text strings.Builder
+	s.renderPlanHeader(&text, plans, dryRun)
+	rows, notes := planRowsAndNotes(plans, dryRun)
 	if s.TerminalOutput {
-		s.heading(&text, "GitHub Security Features Enablement Tool")
+		s.writePlanRows(&text, rows)
+	} else if err := writePlainPlanRows(&text, rows); err != nil {
+		return fmt.Errorf("render plan table: %w", err)
+	}
+	s.writePlanSummary(&text, rows)
+	s.writePlanNotes(&text, notes, dryRun)
+	if s.TerminalOutput {
+		fmt.Fprintf(&text, "\n%s\n\n", s.style(muted, "Learn more: "+securityFeaturesDocs))
+	} else {
+		fmt.Fprintf(&text, "\nLearn more: %s\n\n", securityFeaturesDocs)
+	}
+	return writeAll(s.Out, "enablement plan", text.String())
+}
+
+type planRow struct {
+	label, alias string
+	state        security.State
+	outcome      security.Outcome
+	action       string
+}
+
+type planNote struct{ subject, text string }
+
+func (s Streams) renderPlanHeader(text *strings.Builder, plans []security.FeaturePlan, dryRun bool) {
+	if s.TerminalOutput {
+		s.heading(text, "GitHub Security Features Enablement Tool")
 		text.WriteByte('\n')
 	}
 	if dryRun {
 		if s.TerminalOutput {
-			fmt.Fprintln(&text, s.style(yellow, "🔍 DRY RUN — no changes will be made"))
+			fmt.Fprintln(text, s.style(yellow, "🔍 DRY RUN — no changes will be made"))
 		} else {
 			text.WriteString("Dry run: settings are inspected, but no changes will be made.\n")
 		}
 	}
-	if len(plans) > 0 {
-		repo := plans[0].Repository()
-		if s.TerminalOutput {
-			fmt.Fprintf(&text, "%s Repository: %s\n  %s\n\n",
-				s.style(blue, "ℹ"), s.style(bold, repo.Target.String()),
-				s.style(muted, fmt.Sprintf("Visibility: %s · Default branch: %q", repo.Visibility, repo.DefaultBranch)))
-			s.heading(&text, "Security Enablement Plan")
-		} else {
-			fmt.Fprintf(&text, "Security enablement plan for %s (default branch %q)\n", repo.Target, repo.DefaultBranch)
-		}
-		if control, blocked := security.ConfigurationControl(repo, security.LegacyProtection); blocked {
-			fmt.Fprintf(&text, "Policy control could not be verified: %s\n", control.Detail)
-		}
+	if len(plans) == 0 {
+		return
 	}
-	for index, plan := range plans {
-		guidance := featureGuidance[plan.Feature()]
-		if s.TerminalOutput {
-			fmt.Fprintf(&text, "\n%s\n  %s\n",
-				s.style(bold, fmt.Sprintf("=== %d/%d · %s ===", index+1, len(plans), guidance.title)),
-				s.style(muted, guidance.why))
-		} else {
-			fmt.Fprintf(&text, "\n%s\n  %s\n  Docs: %s\n", plan.Feature(), guidance.why, guidance.docs)
+	repo := plans[0].Repository()
+	if s.TerminalOutput {
+		fmt.Fprintf(text, "%s Repository: %s\n  %s\n\n",
+			s.style(blue, "ℹ"), s.style(bold, repo.Target.String()),
+			s.style(muted, fmt.Sprintf("Visibility: %s · Default branch: %q", repo.Visibility, repo.DefaultBranch)))
+		s.writeFeatureList(text, plans)
+		s.heading(text, "Security Enablement Plan")
+	} else {
+		fmt.Fprintf(text, "Security enablement plan for %s (default branch %q)\n", repo.Target, repo.DefaultBranch)
+		s.writeFeatureList(text, plans)
+	}
+	if control, blocked := security.ConfigurationControl(repo, security.LegacyProtection); blocked {
+		fmt.Fprintf(text, "Policy control could not be verified: %s\n", control.Detail)
+	}
+	text.WriteByte('\n')
+}
+
+// skippedFeature replaces the description of features outside the selection.
+const skippedFeature = "skipped"
+
+// writeFeatureList explains every feature in one line and marks unselected ones skipped.
+func (s Streams) writeFeatureList(text *strings.Builder, plans []security.FeaturePlan) {
+	selected := make(map[security.Feature]bool, len(plans))
+	for _, plan := range plans {
+		selected[plan.Feature()] = true
+	}
+	definitions := security.Features()
+	nameWidth := 0
+	for _, definition := range definitions {
+		nameWidth = max(nameWidth, len(featureName(definition)))
+	}
+	if s.TerminalOutput {
+		s.heading(text, "Security Features to Configure")
+	} else {
+		text.WriteString("\nSecurity features to configure:\n")
+	}
+	for _, definition := range definitions {
+		s.writeFeatureLine(text, featureName(definition), definition.Description, nameWidth, selected[definition.Name])
+	}
+	if s.TerminalOutput {
+		text.WriteByte('\n')
+	}
+}
+
+func (s Streams) writeFeatureLine(text *strings.Builder, name, description string, width int, selected bool) {
+	if !s.TerminalOutput {
+		if !selected {
+			description = skippedFeature
 		}
+		fmt.Fprintf(text, "  - %-*s  %s\n", width, name, description)
+		return
+	}
+	if !selected {
+		fmt.Fprintf(text, "    %s\n", s.style(muted, fmt.Sprintf("%-*s  — %s", width, name, skippedFeature)))
+		return
+	}
+	fmt.Fprintf(text, "  %s %s  — %s\n", s.style(green, "▶"), s.padded(bold, name, width), description)
+}
+
+func featureName(definition security.FeatureDefinition) string {
+	return fmt.Sprintf("%s (%s)", featureGuidance[definition.Name].title, definition.Alias)
+}
+
+func planRowsAndNotes(plans []security.FeaturePlan, dryRun bool) ([]planRow, []planNote) {
+	var rows []planRow
+	var notes []planNote
+	for _, plan := range plans {
 		planned := make(map[security.CheckID]security.OperationResult)
 		for _, operation := range plan.Preview(security.ApplyOptions{AllowRulesetOverlap: true}).Operations {
 			planned[operation.ID] = operation
 		}
-		rows := [][]string{{"Setting", "State", "Planned action"}}
 		for _, check := range plan.Checks() {
 			operation := planned[check.ID]
-			action := plannedAction(operation)
-			if check.Inspection.ManagedBy != "" || check.Inspection.State == security.NotApplicable {
-				action = check.Inspection.Detail
-			}
-			if s.TerminalOutput {
-				icon, color := outcomeMarker(operation.Outcome)
-				switch {
-				case operation.Outcome == security.OutcomeAlreadyEnabled:
-					action = "already enabled"
-				case operation.Outcome == security.OutcomePlanned && dryRun:
-					action = "would enable if approved"
-				}
-				s.checkRow(&text, icon, color, check.ID.Label(), action)
-				_, stateTone := stateMarker(check.Inspection.State)
-				fmt.Fprintf(&text, "    %s %s\n", s.style(muted, "Current state:"), s.style(stateTone, string(check.Inspection.State)))
-			} else {
-				rows = append(rows, []string{check.ID.Label(), string(check.Inspection.State), action})
+			rows = append(rows, planRow{
+				label: check.ID.Label(), alias: featureAlias(plan.Feature()),
+				state: check.Inspection.State, outcome: operation.Outcome, action: plannedAction(operation.Outcome, dryRun),
+			})
+			if note, ok := checkNote(check, operation); ok {
+				notes = append(notes, note)
 			}
 		}
-		if s.TerminalOutput {
-			fmt.Fprintf(&text, "  %s\n", s.style(muted, "Docs: "+guidance.docs))
-		} else if err := writeTable(&text, rows); err != nil {
-			return fmt.Errorf("render %s plan table: %w", plan.Feature(), err)
-		}
-		if plan.Feature() == security.BranchProtection {
-			fmt.Fprintf(&text, "  Active rulesets: %s\n", rulesetsSummary(plan.Rulesets()))
-			if plan.RequiresRulesetConfirmation() {
-				text.WriteString("  Adding legacy protection requires separate approval, even with --yes.\n")
-			}
-		}
+		notes = append(notes, featureNotes(plan)...)
 	}
-	text.WriteString("\n")
-	return writeAll(s.Out, "enablement plan", text.String())
+	return rows, notes
 }
 
-func plannedAction(operation security.OperationResult) string {
-	switch operation.Outcome {
+func checkNote(check security.Check, operation security.OperationResult) (planNote, bool) {
+	if check.Inspection.ManagedBy != "" || check.Inspection.State == security.NotApplicable {
+		return planNote{check.ID.Label(), check.Inspection.Detail}, true
+	}
+	if planBlocked(operation.Outcome) {
+		return planNote{check.ID.Label(), fmt.Sprintf("cannot enable: %v", operation.Err)}, true
+	}
+	return planNote{}, false
+}
+
+func featureNotes(plan security.FeaturePlan) []planNote {
+	guidance := featureGuidance[plan.Feature()]
+	var notes []planNote
+	if plan.Feature() == security.BranchProtection {
+		notes = append(notes, planNote{guidance.title, "active rulesets: " + rulesetsSummary(plan.Rulesets())})
+		if plan.RequiresRulesetConfirmation() {
+			notes = append(notes, planNote{guidance.title, "adding legacy protection requires separate approval, even with --yes"})
+		}
+	}
+	if guidance.caveat != "" {
+		notes = append(notes, planNote{guidance.title, guidance.caveat})
+	}
+	return notes
+}
+
+func featureAlias(feature security.Feature) string {
+	for _, definition := range security.Features() {
+		if definition.Name == feature {
+			return definition.Alias
+		}
+	}
+	return ""
+}
+
+const blockedAction = "blocked"
+
+func plannedAction(outcome security.Outcome, dryRun bool) string {
+	switch outcome {
 	case security.OutcomeAlreadyEnabled:
-		return "no change needed"
+		return "no change"
 	case security.OutcomePlanned:
-		return "will enable if approved"
+		if dryRun {
+			return "would enable"
+		}
+		return "enable"
 	case security.OutcomeManaged:
-		return "managed by enforced policy"
+		return "managed by policy"
 	case security.OutcomeNotApplicable:
 		return "not applicable"
 	default:
-		return fmt.Sprintf("cannot enable: %v", operation.Err)
+		return blockedAction
+	}
+}
+
+func (s Streams) writePlanRows(text *strings.Builder, rows []planRow) {
+	labelWidth, aliasWidth, stateWidth := len("Setting"), 0, len("State")
+	for _, row := range rows {
+		labelWidth = max(labelWidth, len(row.label))
+		aliasWidth = max(aliasWidth, len(row.alias)+len("()"))
+		stateWidth = max(stateWidth, len(row.state))
+	}
+	narrow := s.width > 0 && s.width < narrowTerminalWidth
+	if !narrow {
+		fmt.Fprintf(text, "    %s\n", s.style(muted, fmt.Sprintf("%-*s %-*s  %-*s  %s",
+			labelWidth, "Setting", aliasWidth, "", stateWidth, "State", "Plan")))
+	}
+	for _, row := range rows {
+		icon, color := outcomeMarker(row.outcome)
+		_, stateTone := stateMarker(row.state)
+		alias := "(" + row.alias + ")"
+		if narrow {
+			fmt.Fprintf(text, "  %s %s %s\n    %s → %s\n", s.style(color, icon), row.label, s.style(muted, alias),
+				s.style(stateTone, string(row.state)), s.style(color, row.action))
+			continue
+		}
+		fmt.Fprintf(text, "  %s %-*s %s  %s  %s\n", s.style(color, icon), labelWidth, row.label,
+			s.padded(muted, alias, aliasWidth), s.padded(stateTone, string(row.state), stateWidth),
+			s.style(color, row.action))
+	}
+}
+
+// padded styles text, then pads it so escape codes do not shift later columns.
+func (s Streams) padded(code, text string, width int) string {
+	return s.style(code, text) + strings.Repeat(" ", max(0, width-len(text)))
+}
+
+func writePlainPlanRows(text *strings.Builder, rows []planRow) error {
+	table := [][]string{{"Setting", "Alias", "State", "Plan"}}
+	for _, row := range rows {
+		table = append(table, []string{row.label, row.alias, string(row.state), row.action})
+	}
+	return writeTable(text, table)
+}
+
+// planSummaryGroups orders the plan summary; any other outcome counts as blocked.
+var planSummaryGroups = []struct {
+	outcome security.Outcome
+	label   string
+}{
+	{security.OutcomePlanned, "to enable"},
+	{security.OutcomeAlreadyEnabled, "already enabled"},
+	{security.OutcomeManaged, "managed by policy"},
+	{security.OutcomeNotApplicable, "not applicable"},
+}
+
+func planBlocked(outcome security.Outcome) bool {
+	for _, group := range planSummaryGroups {
+		if group.outcome == outcome {
+			return false
+		}
+	}
+	return true
+}
+
+func (s Streams) writePlanSummary(text *strings.Builder, rows []planRow) {
+	counts := make(map[security.Outcome]int)
+	blocked := 0
+	for _, row := range rows {
+		counts[row.outcome]++
+		if planBlocked(row.outcome) {
+			blocked++
+		}
+	}
+	var parts []string
+	for _, group := range planSummaryGroups {
+		if counts[group.outcome] > 0 || group.outcome == security.OutcomePlanned {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[group.outcome], group.label))
+		}
+	}
+	if blocked > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", blocked, blockedAction))
+	}
+	if s.TerminalOutput {
+		fmt.Fprintf(text, "\n  %s\n", s.style(bold, strings.Join(parts, " · ")))
+	} else {
+		fmt.Fprintf(text, "\nPlan: %s\n", strings.Join(parts, ", "))
+	}
+}
+
+func (s Streams) writePlanNotes(text *strings.Builder, notes []planNote, dryRun bool) {
+	if len(notes) == 0 {
+		return
+	}
+	title := "Before you approve"
+	if dryRun {
+		title = "Notes"
+	}
+	if s.TerminalOutput {
+		fmt.Fprintf(text, "\n%s\n", s.style(bold, title))
+	} else {
+		fmt.Fprintf(text, "\n%s:\n", title)
+	}
+	for _, note := range notes {
+		if s.TerminalOutput {
+			fmt.Fprintf(text, "  %s %s: %s\n", s.style(yellow, "⚠"), note.subject, note.text)
+		} else {
+			fmt.Fprintf(text, "  - %s: %s\n", note.subject, note.text)
+		}
 	}
 }
 

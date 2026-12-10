@@ -134,7 +134,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 
 	statusCommand := &cobra.Command{
 		Use:     "status",
-		Short:   "Inspect repository settings and workflow provenance configuration",
+		Short:   "Inspect repository settings and Artifact Attestations configuration",
 		Long:    "Inspect seven settings checks and default-branch workflow provenance configuration without making changes.\n\nPublic-only checks are not applicable on private/internal repositories and are excluded from totals. Unknown visibility remains unknown. Active rulesets are reported separately and do not count as legacy branch protection. Workflow source inspection does not verify published artifact provenance.",
 		Version: version,
 		Args: func(command *cobra.Command, args []string) error {
@@ -226,13 +226,15 @@ func helpText() string {
 	text.WriteString("Configure security features for one repository.\n\n")
 	text.WriteString("Enablement inspects, plans, and confirms every change before writing. Status is read-only.\n\n")
 	text.WriteString("Visibility-aware behavior: private vulnerability reporting is public-only. Secret scanning enables push protection only; private/internal repositories require existing base scanning. Enforced or uncertain security configuration control blocks writes.\n\n")
-	text.WriteString("Without feature selectors, enablement and status also check default-branch workflow attestation adoption.\n")
-	text.WriteString("This static check stops at recognizable adoption evidence; it does not verify published artifacts.\n")
-	text.WriteString("Missing configuration receives enablement guidance; artifact verification belongs to gh attestation verify.\n\n")
 	text.WriteString("Features (default: all; selected features run once in this order):\n")
 	for _, feature := range security.Features() {
 		fmt.Fprintf(&text, "  %-25s (%s)  %s\n", feature.Name, feature.Alias, feature.Description)
 	}
+	text.WriteString("\nArtifact Attestations (build provenance):\n")
+	text.WriteString("  Without feature selectors, enablement and status also check default-branch workflows for Artifact Attestations.\n")
+	text.WriteString("  The check is read-only and does not verify published artifacts; use gh attestation verify for that.\n")
+	text.WriteString("  Run 'gh secure provenance' for the full check, or 'gh secure provenance assist' for a reviewable patch.\n")
+	text.WriteString("  Docs: " + artifactAttestationsDocs + "\n")
 	text.WriteString("\n--yes never approves overlapping legacy protection when active rulesets exist.")
 	return text.String()
 }

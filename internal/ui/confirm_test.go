@@ -98,8 +98,8 @@ func TestConfirmWithoutTerminal(t *testing.T) {
 	}
 }
 
-// TestRenderPlan checks explanations, per-setting actions, ruleset notes, and
-// the dry-run banner.
+// TestRenderPlan checks the one-row-per-setting table, summary counts, notes
+// for blocked settings and rulesets, and the dry-run banner.
 func TestRenderPlan(t *testing.T) {
 	report := security.StatusReport{
 		Repository: repository.Repository{
@@ -124,12 +124,18 @@ func TestRenderPlan(t *testing.T) {
 	for _, text := range []string{
 		"Dry run: settings are inspected, but no changes will be made.",
 		"Security enablement plan for github.com/owner/repo (default branch \"main\")",
-		"Setting", "State", "Planned action",
-		"Legacy branch protection  disabled  will enable if approved",
-		"Dependabot alerts            unknown  cannot enable: cannot enable setting with unknown inspection: HTTP 404",
-		"Dependabot security updates  enabled  no change needed",
-		"Active rulesets: 1 (\"policy\"); not proof of default-branch protection",
-		"Adding legacy protection requires separate approval, even with --yes.",
+		"  - Branch Protection (bp)                Protect the default branch\n",
+		"  - Secret Scanning (ss)                  skipped\n",
+		"  - Immutable Releases (ir)               skipped\n",
+		"Setting                      Alias  State     Plan",
+		"Legacy branch protection     bp     disabled  would enable",
+		"Dependabot alerts            dep    unknown   blocked",
+		"Dependabot security updates  dep    enabled   no change",
+		"Plan: 1 to enable, 1 already enabled, 1 blocked",
+		"Notes:",
+		"  - Branch Protection: active rulesets: 1 (\"policy\"); not proof of default-branch protection",
+		"  - Branch Protection: adding legacy protection requires separate approval, even with --yes",
+		"  - Dependabot alerts: cannot enable: cannot enable setting with unknown inspection: HTTP 404",
 	} {
 		if !strings.Contains(out.String(), text) {
 			t.Errorf("plan missing %q in:\n%s", text, out.String())
@@ -139,7 +145,7 @@ func TestRenderPlan(t *testing.T) {
 	if err := (Streams{Out: &colored, TerminalOutput: true, ColorEnabled: true}).RenderPlan(plans, true); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"\x1b[33mdisabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[31mcannot enable"} {
+	for _, text := range []string{"\x1b[33mdisabled\x1b[0m", "\x1b[35munknown\x1b[0m", "\x1b[31mblocked\x1b[0m"} {
 		if !strings.Contains(colored.String(), text) {
 			t.Errorf("colored plan missing %q in:\n%q", text, colored.String())
 		}
