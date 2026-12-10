@@ -37,23 +37,28 @@ var ErrAssistanceUnavailable = errors.New("copilot assistance unavailable")
 
 // WorkflowTarget identifies source configuration to extend, not a published artifact.
 type WorkflowTarget struct {
-	// Kind is the publisher assist attests: KindOCI or KindRelease.
+	// Kind is the publisher assist attests: KindOCI or one of assistFileKinds.
 	Kind string
-	// Name is the OCI subject name; Subjects are a release's file paths.
-	Name               string
-	Subjects           []string
+	// Name is the OCI subject name; Subjects are the published files' paths.
+	Name     string
+	Subjects []string
+	// Guessed marks Subjects as the conventional build output for Kind rather
+	// than paths read from the workflow, so a reviewer should check them.
+	Guessed            bool
 	Workflow, Job, SHA string
 }
 
+// assistFileKinds are run-step publishers whose files assist attests by path.
+// npm is absent: its native --provenance flag changes the publish command,
+// which an additive suggestion can't do.
+var assistFileKinds = []string{KindRelease, KindPyPI, KindGem, KindCrate, KindMaven, KindNuGet}
+
 // identified reports whether the target names what its publisher publishes.
 func (a WorkflowTarget) identified() bool {
-	switch a.Kind {
-	case KindOCI:
+	if a.Kind == KindOCI {
 		return a.Name != ""
-	case KindRelease:
-		return len(a.Subjects) > 0
 	}
-	return false
+	return slices.Contains(assistFileKinds, a.Kind) && len(a.Subjects) > 0
 }
 
 // AssistanceTarget selects an unambiguous supported publisher from workflow source only.
@@ -85,7 +90,7 @@ func assistanceTarget(w workflow, file, jobID, sha, repo string) (WorkflowTarget
 		}
 	}
 	if target.Kind == "" {
-		return target, errors.New("no supported publisher in this job; assist drafts attestations for docker/build-push-action pushes and gh release uploads")
+		return target, errors.New("no supported publisher in this job; assist drafts attestations for docker/build-push-action pushes and run steps that upload release files or packages")
 	}
 	return target, nil
 }
@@ -98,8 +103,11 @@ func assistKind(s step) string {
 	if strings.HasPrefix(s.Uses, buildPushAction) && s.With["push"] == "true" {
 		return KindOCI
 	}
-	if s.Uses == "" && publisher(s) == KindRelease {
-		return KindRelease
+	if s.Uses != "" {
+		return ""
+	}
+	if found, ok := detect(s); ok && slices.Contains(assistFileKinds, found.kind) {
+		return found.kind
 	}
 	return ""
 }
@@ -111,34 +119,32 @@ func (a *WorkflowTarget) identify(s step, j job, w workflow, repo string) error 
 		a.Name = name
 		return err
 	}
-	subjects, err := releaseAssistSubjects(s, j, w)
-	a.Subjects = subjects
+	subjects, guessed, err := assistSubjects(s, j, w)
+	a.Subjects, a.Guessed = subjects, guessed
 	return err
 }
 
-// releaseAssistSubjects reads a gh release step's files when they are literal
-// paths relative to the workspace, which is where actions/attest resolves them.
-func releaseAssistSubjects(s step, j job, w workflow) ([]string, error) {
+// assistSubjects reads the files a run step publishes when they are paths
+// relative to the workspace, which is where actions/attest resolves them.
+func assistSubjects(s step, j job, w workflow) ([]string, bool, error) {
 	if relocated(s, j, w) {
-		return nil, errors.New("the release step changes directory, so its files can't be located; use manual guidance")
+		return nil, false, errors.New("the publishing step changes directory, so its files can't be located; use manual guidance")
 	}
-	subjects := releaseSubjects(s.Run)
+	found, _ := detect(s)
+	subjects, guessed := publishedFiles(s, found, j, w)
 	if len(subjects) == 0 {
-		return nil, errors.New("the release step's files aren't literal paths; use manual guidance")
+		return nil, false, errors.New("the publishing step's files aren't literal paths; use manual guidance")
 	}
-	return subjects, nil
+	return subjects, guessed, nil
 }
 
 // AssistSupports reports whether f is the kind of publisher assist drafts
 // attestations for.
 func AssistSupports(f ConfigurationFinding) bool {
-	switch f.Kind {
-	case KindOCI:
+	if f.Kind == KindOCI {
 		return strings.HasPrefix(f.Publisher, buildPushAction)
-	case KindRelease:
-		return len(f.Subjects) > 0
 	}
-	return false
+	return f.Publisher == "" && slices.Contains(assistFileKinds, f.Kind) && len(f.Subjects) > 0
 }
 
 // AssistableJobs returns the jobs in a workflow source that assist would
@@ -349,6 +355,23 @@ func Assist(ctx context.Context, directory, repo string, a WorkflowTarget, model
 	if err != nil || len(before) > 1<<20 {
 		return "", errors.New("cannot read workflow within 1 MiB limit")
 	}
+	content, err := suggest(ctx, before, a, repo, model)
+	if err != nil {
+		return "", err
+	}
+	// The model never sees the checkout, but also refuse if it changed concurrently.
+	after, err := os.ReadFile(file)
+	currentStatus, statusErr := gitOutput(ctx, checkout, "status", "--porcelain", "--untracked-files=all")
+	currentHead, headErr := gitOutput(ctx, checkout, "rev-parse", "HEAD")
+	if err != nil || !bytes.Equal(before, after) || statusErr != nil || currentStatus != "" || headErr != nil || currentHead != head {
+		return "", errors.New("checkout changed during assistance; suggestion discarded")
+	}
+	return unifiedPatch(a.Workflow, string(before), content), nil
+}
+
+// suggest asks the model to add the target's attestation step to before and
+// returns the new workflow content once it validates as strictly additive.
+func suggest(ctx context.Context, before []byte, a WorkflowTarget, repo string, model Model) (string, error) {
 	plan, err := localAssistancePlan(before, a, repo)
 	if err != nil {
 		return "", err
@@ -374,14 +397,7 @@ func Assist(ctx context.Context, directory, repo string, a WorkflowTarget, model
 	if validationErr := validateSuggestion(before, []byte(suggestion.Content), a, plan); validationErr != nil {
 		return "", validationErr
 	}
-	// The model never sees the checkout, but also refuse if it changed concurrently.
-	after, err := os.ReadFile(file)
-	currentStatus, statusErr := gitOutput(ctx, checkout, "status", "--porcelain", "--untracked-files=all")
-	currentHead, headErr := gitOutput(ctx, checkout, "rev-parse", "HEAD")
-	if err != nil || !bytes.Equal(before, after) || statusErr != nil || currentStatus != "" || headErr != nil || currentHead != head {
-		return "", errors.New("checkout changed during assistance; suggestion discarded")
-	}
-	return unifiedPatch(a.Workflow, string(before), suggestion.Content), nil
+	return suggestion.Content, nil
 }
 
 // assistancePrompt asks for the plan's step and nothing else; the workflow is
@@ -501,13 +517,13 @@ func assistancePlan(w workflow, node map[string]any, a WorkflowTarget, repo stri
 
 // attestationInputs returns the with: values that attest exactly what s publishes.
 func attestationInputs(s step, stepNode map[string]any, j job, w workflow, a WorkflowTarget, repo string) (map[string]any, error) {
-	if a.Kind == KindRelease {
-		subjects, err := releaseAssistSubjects(s, j, w)
+	if a.Kind != KindOCI {
+		subjects, guessed, err := assistSubjects(s, j, w)
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Equal(subjects, a.Subjects) {
-			return nil, errors.New("release files cannot be matched to the local publisher")
+		if !slices.Equal(subjects, a.Subjects) || guessed != a.Guessed {
+			return nil, errors.New("published files cannot be matched to the local publisher")
 		}
 		return map[string]any{"subject-path": strings.Join(subjects, "\n")}, nil
 	}

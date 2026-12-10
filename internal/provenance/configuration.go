@@ -25,8 +25,10 @@ type ConfigurationFinding struct {
 	Line int
 	// Command is the most relevant line of the step's run script.
 	Command string
-	// Subjects are literal file arguments of a gh release create/upload command.
+	// Subjects are the files a publisher publishes: literal file arguments of
+	// its command or, when Guessed, the conventional build output for its kind.
 	Subjects []string
+	Guessed  bool
 	// StepID is the id guidance uses to read an image publisher's outputs: the
 	// step's own id, or one unused in its job when NewStepID is set. It is
 	// empty when the step's id can't be referenced as steps.<id>.
@@ -184,6 +186,7 @@ func stepConfiguration(s step, output outputStepID, j job, w workflow) (Configur
 	finding := ConfigurationFinding{Publisher: s.Uses, State: StateReview, Step: s.Name, Line: s.Line}
 	kind := publisher(s)
 	finding.Command = commandLine(s.Run, kind)
+	found, _ := detect(s)
 	if dockerBuildPush(s) {
 		switch dockerRegistryPush(s.With) {
 		case pushNever:
@@ -198,12 +201,10 @@ func stepConfiguration(s step, output outputStepID, j job, w workflow) (Configur
 		finding.Detail = "mentions publishing or deploying but isn't a recognized publisher; check whether it publishes anything"
 	case kind != "":
 		finding.State, finding.Kind = StateMissing, kind
-		switch {
-		case kind == KindRelease && !relocated(s, j, w):
-			finding.Subjects = releaseSubjects(s.Run)
-		case dockerBuildPush(s):
+		if dockerBuildPush(s) {
 			finding.StepID, finding.NewStepID = output.id, output.proposed
 		}
+		finding.Subjects, finding.Guessed = publishedFiles(s, found, j, w)
 		finding.Detail = "publishes without a build provenance attestation"
 	case s.Uses != "" && !nonPublishingAction(s.Uses):
 		finding.Detail = "action isn't recognized; check whether it publishes anything"
@@ -214,6 +215,25 @@ func stepConfiguration(s step, output outputStepID, j job, w workflow) (Configur
 		return ConfigurationFinding{}, false
 	}
 	return finding, true
+}
+
+// publishedFiles returns the files a step publishes: literal arguments of
+// its command when the step runs from the repository root, or else the
+// conventional build output for its kind, marked as guessed.
+func publishedFiles(s step, found detection, j job, w workflow) ([]string, bool) {
+	if s.Run != "" && !relocated(s, j, w) {
+		files := found.files
+		if found.kind == KindRelease {
+			files = releaseSubjects(s.Run)
+		}
+		if len(files) > 0 {
+			return files, false
+		}
+	}
+	if found.subject == "" {
+		return nil, false
+	}
+	return []string{found.subject}, true
 }
 
 // outputStepID is the id guidance uses to read a Docker build step's outputs.

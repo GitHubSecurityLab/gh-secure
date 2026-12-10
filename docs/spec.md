@@ -54,7 +54,8 @@ actions and reusable workflows from other repositories, whose attestation
 steps can't be read, are listed as steps that might also publish. Local
 reusable workflows (`uses: ./.github/workflows/...`) are inspected as their own
 files, not listed. With no recognized publisher, a generic attestation step
-with a placeholder subject is shown. Ordinary execution never invokes Copilot.
+with a placeholder subject is shown. The check itself never invokes Copilot;
+only the pull request offer below does, after the user accepts it.
 
 The report leads with a one-line result (set up or not set up), then lists each missing finding with its workflow path and
 line, job and step name, the publishing command, a link to that line at the
@@ -72,9 +73,9 @@ adjustment; release steps whose files can't be read safely get a placeholder. A 
 from its step id, and the fix asks for an id only when the step lacks one.
 Commands for repositories on hosts other than github.com set `GH_HOST` for
 `gh secure` and pass `--hostname` to `gh attestation verify`. The report offers
-`provenance assist` only on github.com, for a Docker build/push finding or a
-`gh release` finding with literal file arguments, whose job assist would
-accept. Run steps with no publishing signal are not listed by default;
+`provenance assist` only on github.com, for a finding whose job assist would
+accept: a Docker build/push step, or a run step that publishes files for a
+GitHub release, PyPI, RubyGems, crates.io, Maven/Gradle or NuGet. Run steps with no publishing signal are not listed by default;
 `gh secure provenance --details` lists each one. Findings already reported in
 the output are not repeated as an error diagnostic.
 
@@ -84,11 +85,17 @@ run history, retrieve existing attestation bundles, or verify signatures.
 Artifact verification belongs to `gh attestation verify`.
 
 The explicit `gh secure provenance` command performs the same source-only
-configuration check. Publisher recognition covers Docker build/push, npm, PyPI,
-crates.io, RubyGems and Maven configuration, plus shell `gh release create`
-and `gh release upload`. Release Actions are listed as steps that might publish
-pending evidence-driven adapter selection. Actions uploads and caches alone
-are not distribution publishers. No package manifests, published versions,
+configuration check. Publisher recognition is an ordered set of per-artifact
+detectors, each matching well-known actions and run-step commands, whether or
+not a GitHub release is involved: container images (Docker, Podman, Buildah,
+ko, crane, skopeo, pack, Jib), GitHub release files (`gh release
+create`/`upload`, GoReleaser and common release actions), npm, PyPI, RubyGems,
+crates.io, Maven/Gradle and NuGet. Commands are recognized through common
+wrappers such as `sudo`, `npx`, `bundle exec`, `poetry run` and `python -m`;
+Gradle's `publishToMavenLocal` is local only. A run step that mentions
+publishing, deploying or `buildx` but matches no detector is listed as a step
+that might publish. Actions uploads and caches alone are not distribution
+publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
 Repository-controlled workflow paths, job IDs, step names, commands, action
 references, skipped entries and suggested patch lines are printed with terminal control characters (C0, DEL, C1, ESC
@@ -105,7 +112,26 @@ totals, five enablement groups, explicit feature-selector behavior or Bash
 shipping. Exit 0 means provenance configuration was recognized in the inspected
 source, which is not proof that every published artifact is attested. No
 configuration, operational errors and cancellation exit 1. A successful
-`provenance assist` exits 0. Invalid invocations exit 2.
+`provenance assist`, and a pull request opened by the offer below, exit 0.
+Invalid invocations exit 2.
+
+When build provenance isn't set up and assist would accept at least one job,
+`gh secure provenance` on github.com then asks whether to draft attestation
+steps with GitHub Copilot and open a pull request, stating how many workflow
+files will be sent to Copilot. It asks only when terminal input is available;
+`--yes` accepts without asking, and `--dry-run` never offers. Status and
+`provenance assist` never offer. Declining keeps exit 1. On acceptance each
+assistable job is drafted from the inspected default-branch source (no local
+checkout is needed) and validated as for assist; a job that fails is reported
+and left for manual guidance without stopping the rest. Validated drafts are
+committed as one commit, parented on the inspected commit, to a new
+`gh-secure/build-provenance-<unix time>` branch, and a pull request into the
+default branch lists each attested job and subject (marking conventional
+paths to check), the jobs not drafted and how to verify. Workflow-controlled
+values appear only in code spans. Each request is sent once and never retried;
+writing workflow files needs a token with the `workflow` scope, and a failure
+after the branch is created names the branch. The default branch is never
+changed directly.
 
 `gh secure provenance assist --workflow PATH --job ID --consent` explicitly
 consents to sending the full selected workflow file to GitHub Copilot via the
@@ -125,13 +151,16 @@ may only be named `Attest build provenance` or be unnamed; and `contents`
 permission must be read-only unless an existing effective `contents` value is
 kept unchanged. The added step must directly follow the publishing step and
 carry exactly the publishing step's `if:` condition, if any. Automatic
-suggestions cover a job with exactly one explicit OCI publisher or one
-`gh release` step: the OCI step references the build step's future digest
-output, not a resolved digest of an existing artifact, and the release step
-attests exactly the literal files the release command publishes. Release steps
-that change directory or name files through expressions, and unsupported or
-ambiguous publishers, receive manual guidance. It never commits,
-pushes, opens a PR, runs a workflow, or attests historical artifacts. The
+suggestions cover a job with exactly one explicit OCI publisher or one run
+step that publishes files for a GitHub release, PyPI, RubyGems, crates.io,
+Maven/Gradle or NuGet: the OCI step references the build step's future digest
+output, not a resolved digest of an existing artifact; a file step attests
+exactly the literal files its command uploads, or else the ecosystem's
+conventional build output, which the pull request marks for review. npm is
+excluded because its native `--provenance` switch changes the publish command
+rather than adding a step. Steps that change directory, and unsupported or
+ambiguous publishers, receive manual guidance. `provenance assist` never
+commits, pushes, opens a PR, runs a workflow, or attests historical artifacts. The
 `--dry-run` flag performs inspection only and never invokes Copilot. Missing
 CLI/authentication/quota and invalid suggestions fail explicitly without
 preventing independent inspection.

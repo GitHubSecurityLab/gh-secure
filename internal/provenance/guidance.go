@@ -84,23 +84,31 @@ func RemedyFor(f ConfigurationFinding, repo, host string) Remedy {
 			What: "PyPI package",
 			Fix: "Attest the distribution files in a new step after " + target +
 				", or switch to pypa/gh-action-pypi-publish with attestations: true.",
-			Snippet: attestSnippet(contentsRead, []string{"dist/*"}, true),
+			Snippet: attestSnippet(contentsRead, f.Subjects, f.Guessed),
 			Verify:  verify("<file>"),
 		}
 	}
-	what, subject := genericSubject(f.Kind)
+	return packageRemedy(f, target, verify("<file>"))
+}
+
+// packageRemedy attests the files a package publisher builds and uploads.
+func packageRemedy(f ConfigurationFinding, target, verify string) Remedy {
+	what := "published files"
+	if d := detectorFor(f.Kind); d != nil {
+		what = d.what
+	}
 	permissions := contentsRead
 	if f.Kind == KindGem && f.Publisher != "" {
 		permissions = contentsWriteGem
 	}
-	if f.Kind == KindGem || f.Kind == KindMaven {
+	if f.Kind == KindGem || f.Kind == KindMaven || f.Kind == KindNuGet {
 		permissions += packagesWritePackage
 	}
 	return Remedy{
 		What:    what,
 		Fix:     "Attest the files you publish in a new step after " + target + ", which builds and publishes them.",
-		Snippet: attestSnippet(permissions, []string{subject}, true),
-		Verify:  verify("<file>"),
+		Snippet: attestSnippet(permissions, f.Subjects, f.Guessed),
+		Verify:  verify,
 	}
 }
 
@@ -130,21 +138,6 @@ func ociRemedy(f ConfigurationFinding, target, verify string) Remedy {
 // recognize, with a placeholder for the files it publishes.
 func GenericSnippet() string {
 	return attestSnippet(contentsRead, nil, false)
-}
-
-// genericSubject names a publisher kind and its conventional build output,
-// which the snippet marks as a guess to adjust.
-func genericSubject(kind string) (string, string) {
-	switch kind {
-	case KindCrate:
-		return "crates.io package", "target/package/*.crate"
-	case KindGem:
-		return "RubyGems package", "pkg/*.gem"
-	case KindMaven:
-		return "Maven artifacts", "target/*.jar"
-	default:
-		return "published files", ""
-	}
 }
 
 func stepReference(f ConfigurationFinding) string {

@@ -3,10 +3,13 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/GitHubSecurityLab/gh-secure/internal/github"
 	"github.com/GitHubSecurityLab/gh-secure/internal/provenance"
 	"github.com/GitHubSecurityLab/gh-secure/internal/repository"
 	"github.com/GitHubSecurityLab/gh-secure/internal/ui"
@@ -85,6 +88,11 @@ func TestProvenanceCommandContract(t *testing.T) {
 		},
 		{
 			args:     []string{"provenance", "--yes"},
+			expected: 0,
+			called:   true,
+		},
+		{
+			args:     []string{"provenance", "assist", "--yes", "--workflow", ".github/workflows/release.yml", "--job", "publish", "--consent"},
 			expected: 2,
 			called:   false,
 		},
@@ -356,5 +364,104 @@ func TestDetailsFlagListsUnrecognizedSteps(t *testing.T) {
 		if !errors.Is(err, errProvenanceNotSetUp) || strings.Contains(output.String(), "pytest") != listed {
 			t.Fatalf("details %v output %s error %v", listed, output.String(), err)
 		}
+	}
+}
+
+type modelFunc func(context.Context, string) ([]byte, error)
+
+func (f modelFunc) Suggest(ctx context.Context, prompt string) ([]byte, error) { return f(ctx, prompt) }
+
+const prWorkflow = ".github/workflows/release.yml"
+
+const prReleaseWorkflow = `on: push
+permissions:
+  contents: write
+jobs:
+  release:
+    steps:
+      - uses: actions/checkout@pin
+      - run: gh release create v1 dist/*
+`
+
+func prReleaseDraft() string {
+	withPermissions := strings.Replace(prReleaseWorkflow, "  release:\n",
+		"  release:\n    permissions:\n      contents: write\n      id-token: write\n      attestations: write\n", 1)
+	return withPermissions + "      - name: " + provenance.AttestStepName + "\n        uses: " + provenance.AttestAction +
+		"\n        with:\n          subject-path: dist/*\n"
+}
+
+// recordingPR fakes every outside effect of the pull request offer.
+type recordingPR struct {
+	answer    bool
+	asked     int
+	suggested int
+	proposed  []github.WorkflowChange
+}
+
+func (r *recordingPR) deps(suggestion string) attestationPR {
+	return attestationPR{
+		confirm: func(context.Context, int, int) (bool, error) { r.asked++; return r.answer, nil },
+		model: modelFunc(func(context.Context, string) ([]byte, error) {
+			r.suggested++
+			if suggestion == "" {
+				return nil, errors.New("model unavailable")
+			}
+			return json.Marshal(provenance.Suggestion{Workflow: prWorkflow, Content: suggestion})
+		}),
+		propose: func(_ context.Context, _ repository.Target, change github.WorkflowChange) (github.PullRequest, error) {
+			r.proposed = append(r.proposed, change)
+			return github.PullRequest{Number: 3, URL: "https://github.com/o/r/pull/3"}, nil
+		},
+		now: func() time.Time { return time.Unix(1700000000, 0) },
+	}
+}
+
+func TestAttestationPROffer(t *testing.T) {
+	scan := provenance.WorkflowScan{SHA: strings.Repeat("a", 40), Sources: map[string][]byte{prWorkflow: []byte(prReleaseWorkflow)}}
+	notSetUp := reportedError{errProvenanceNotSetUp}
+	tests := []struct {
+		name                     string
+		options                  ProvenanceOptions
+		canPrompt, answer        bool
+		target                   repository.Target
+		suggestion               string
+		asked, suggested, opened int
+		wantErr                  error
+	}{
+		{name: "declined", canPrompt: true, asked: 1, wantErr: errProvenanceNotSetUp},
+		{name: "accepted", canPrompt: true, answer: true, suggestion: prReleaseDraft(), asked: 1, suggested: 1, opened: 1},
+		{name: "yes skips the question", options: ProvenanceOptions{Yes: true}, suggestion: prReleaseDraft(), suggested: 1, opened: 1},
+		{name: "no terminal", wantErr: errProvenanceNotSetUp},
+		{name: "dry run", options: ProvenanceOptions{Yes: true, DryRun: true}, wantErr: errProvenanceNotSetUp},
+		{name: "enterprise host", options: ProvenanceOptions{Yes: true},
+			target: repository.Target{Host: "github.example.com", Owner: "o", Name: "r"}, wantErr: errProvenanceNotSetUp},
+		{name: "nothing drafted", options: ProvenanceOptions{Yes: true}, suggested: 1, wantErr: errNothingDrafted},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			target := testTarget
+			if test.target.Host != "" {
+				target = test.target
+			}
+			var out, errOut bytes.Buffer
+			fake := &recordingPR{answer: test.answer}
+			err := offerAttestationPR(t.Context(), ui.Streams{Out: &out, ErrOut: &errOut, CanPrompt: test.canPrompt},
+				test.options, target, "main", scan, notSetUp, fake.deps(test.suggestion))
+			if !errors.Is(err, test.wantErr) || (test.wantErr == nil) != (err == nil) {
+				t.Fatalf("error %v, want %v", err, test.wantErr)
+			}
+			if fake.asked != test.asked || fake.suggested != test.suggested || len(fake.proposed) != test.opened {
+				t.Fatalf("asked %d suggested %d opened %d", fake.asked, fake.suggested, len(fake.proposed))
+			}
+			if test.opened == 0 {
+				return
+			}
+			change := fake.proposed[0]
+			if change.BaseSHA != scan.SHA || change.Base != "main" || change.Branch != "gh-secure/build-provenance-1700000000" ||
+				change.Files[prWorkflow] != prReleaseDraft() || !strings.Contains(change.Body, "`release`") ||
+				!strings.Contains(out.String(), "https://github.com/o/r/pull/3") {
+				t.Fatalf("change %+v output %s", change, out.String())
+			}
+		})
 	}
 }

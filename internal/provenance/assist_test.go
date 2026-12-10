@@ -654,3 +654,40 @@ func TestReleaseAssistanceDeclinesFilesItCannotLocate(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageAssistanceAttestsTheUploadedFiles(t *testing.T) {
+	const file = ".github/workflows/release.yml"
+	sha := strings.Repeat("a", 40)
+	tests := []struct {
+		name, command string
+		kind          string
+		subjects      []string
+		guessed       bool
+	}{
+		{name: "twine files", command: "twine upload dist/*", kind: KindPyPI, subjects: []string{"dist/*"}},
+		{name: "gem file", command: "gem push pkg/app-1.gem", kind: KindGem, subjects: []string{"pkg/app-1.gem"}},
+		// Flags after the files might take values, so the files aren't read.
+		{name: "nuget flags", command: "dotnet nuget push out/app.1.nupkg --source nuget.org", kind: KindNuGet, subjects: []string{"bin/Release/*.nupkg"}, guessed: true},
+		{name: "poetry output", command: "poetry publish --build", kind: KindPyPI, subjects: []string{"dist/*"}, guessed: true},
+		{name: "gradle output", command: "./gradlew publish", kind: KindMaven, subjects: []string{"build/libs/*.jar"}, guessed: true},
+		{name: "cargo output", command: "cargo publish --locked", kind: KindCrate, subjects: []string{"target/package/*.crate"}, guessed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := strings.Replace(originalReleaseWorkflow, `gh release create "v1" dist/* --generate-notes`, tt.command, 1)
+			target, err := AssistanceTarget([]byte(source), file, "release", sha, "o/r")
+			if err != nil || target.Kind != tt.kind || !slices.Equal(target.Subjects, tt.subjects) || target.Guessed != tt.guessed {
+				t.Fatalf("target %+v error %v", target, err)
+			}
+			after := strings.Replace(proposedReleaseWorkflow(tt.subjects[0]), `gh release create "v1" dist/* --generate-notes`, tt.command, 1)
+			if err := validateSuggestion([]byte(source), []byte(after), target, mustPlan(t, source, target)); err != nil {
+				t.Fatalf("additive attestation rejected: %v", err)
+			}
+		})
+	}
+
+	relocated := strings.Replace(originalReleaseWorkflow, `gh release create "v1" dist/* --generate-notes`, "cd pkg && twine upload dist/*", 1)
+	if _, err := AssistanceTarget([]byte(relocated), file, "release", sha, "o/r"); err == nil {
+		t.Fatal("publisher that changes directory accepted")
+	}
+}

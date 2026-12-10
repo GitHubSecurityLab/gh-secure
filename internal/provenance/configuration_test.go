@@ -226,13 +226,13 @@ func TestConfigurationAdoptionBoundaries(t *testing.T) {
 			state: "missing",
 		},
 		{
-			name: "release action needs review",
+			name: "release action is a recognized publisher",
 			source: `jobs:
   ship:
     steps:
       - uses: softprops/action-gh-release@pin
 `,
-			state: "review",
+			state: "missing",
 		},
 		{
 			name: "precompile action needs review",

@@ -134,8 +134,10 @@ The explicit `provenance` command performs the same configuration check.
 There is no deeper artifact-inspection path: run enumeration, registry
 resolution, attestation retrieval and cryptographic verification are outside
 the product's enablement scope. Verification belongs to `gh attestation verify`.
-Release recognition only detects `gh release create/upload` in shell text;
-release Actions require manual review pending evidence-driven adapter selection.
+Publisher recognition is the ordered `detectors` registry in `detectors.go`:
+each artifact kind lists the actions and run-step commands that publish it,
+and run scripts are split into simple commands and unwrapped (`sudo`, `npx`,
+`bundle exec`, `python -m`, ...) before matching.
 
 Repository visibility is explicit. Private/internal repositories
 do not request public-only private vulnerability reporting; default enablement
@@ -151,12 +153,12 @@ enablement still admits only reported admin/maintain
 permissions; security-manager role discovery is deferred.
 
 Keep extension points concrete rather than introducing an ecosystem plugin
-framework. To add an ecosystem, update source-level publisher recognition in
-`workflow.go` and its remedy in `guidance.go`. Add configuration recognition in
+framework. To add an ecosystem, add a detector to `detectors.go`, with its
+conventional build-output subject, and its remedy in `guidance.go`. Add configuration recognition in
 `configuration.go` only when there is a known explicit attestation setting.
 Each addition needs fixtures for publishing configuration, explicit attestation
 and dynamic/unsupported inputs, without executing build scripts or resolving
-existing artifacts. Gradle and NuGet remain deferred; Dependabot's
+existing artifacts. Dependabot's
 ecosystems with registries of record are a coverage roadmap, not a claim that
 dependency-update support implies provenance support.
 
@@ -172,11 +174,18 @@ whole document. Command handlers retrieve sources, render results and dispatch
 explicitly consented enablement assistance only when no configuration exists.
 Failures already explained in the report are wrapped so `Execute` exits 1
 without repeating them as an error diagnostic.
-`AssistanceTarget` selects one static OCI publisher or one `gh release` step
-with literal file arguments. For OCI, `publisherSubject` extracts the image
+`AssistanceTarget` selects one static OCI publisher or one file-publishing run
+step whose kind is in `assistFileKinds`. For OCI, `publisherSubject` extracts the image
 name; it does not resolve a tag or fetch a digest: the proposed step uses the
-publishing step's future `outputs.digest` expression. For releases, the step
-attests the files the release command publishes.
+publishing step's future `outputs.digest` expression. For files, the step
+attests the literal files the command uploads, or the detector's conventional
+subject marked as guessed.
+`DraftAttestations` in `draft.go` runs the same `suggest` core over every
+assistable job of the scanned sources, chaining edits within a file and
+collecting failures. When the user accepts the command's offer,
+`github.Client.ProposeWorkflowChange` (`internal/github/pulls.go`) commits the
+drafts through the Git data API as one commit on a new branch and opens a
+pull request; it sends each request once and never retries.
 Copilot is optional and receives text with no tools in an empty scratch
 directory with isolated Copilot state. Explicit settings disable hooks and IDE
 auto-connect; ambient executable configuration is not inherited. Authentication

@@ -74,6 +74,14 @@ func (a Approver) ConfirmRulesetOverlap(ctx context.Context, rulesets security.R
 	return a.confirm(ctx, question, errOverlapUnavailable)
 }
 
+// ConfirmProvenancePR asks before workflow files are sent to Copilot and a
+// pull request is opened with its drafts.
+func (a Approver) ConfirmProvenancePR(ctx context.Context, jobs, files int) (bool, error) {
+	question := fmt.Sprintf("\nDraft attestation steps for %d job(s) with GitHub Copilot and open a pull request?\n"+
+		"This sends %d workflow file(s) to GitHub Copilot via the Copilot CLI and uses your Copilot allowance.", jobs, files)
+	return a.confirm(ctx, question, errConfirmationUnavailable)
+}
+
 // confirm accepts y/yes or n/no case-insensitively; empty means no and other
 // input re-prompts. Without terminal input it returns unavailable, untouched.
 func (a Approver) confirm(ctx context.Context, question string, unavailable error) (bool, error) {
