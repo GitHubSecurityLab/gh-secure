@@ -27,6 +27,7 @@ const (
 	alertsPath     = fixtureAPI + "/vulnerability-alerts"
 	fixesPath      = fixtureAPI + "/automated-security-fixes"
 	codeQLPath     = fixtureAPI + "/code-scanning/default-setup"
+	immutablePath  = fixtureAPI + "/immutable-releases"
 	rulesetsPath   = fixtureAPI + "/rulesets"
 	profilePath    = fixtureAPI + "/community/profile"
 )
@@ -39,9 +40,10 @@ const (
 	writeAlerts     = "PUT " + alertsPath
 	writeFixes      = "PUT " + fixesPath
 	writeCodeQL     = "PATCH " + codeQLPath
+	writeImmutable  = "PUT " + immutablePath
 )
 
-var allWrites = []string{writeProtection, writePVR, writePush, writeAlerts, writeFixes, writeCodeQL}
+var allWrites = []string{writeProtection, writePVR, writePush, writeAlerts, writeFixes, writeCodeQL, writeImmutable}
 
 // enableFixture serves one GHES repository through the real REST adapter.
 // States are "enabled", "disabled", or "unknown" per setting.
@@ -63,6 +65,8 @@ type enableFixture struct {
 	rejectWrites bool
 	runURL       string
 	policy       string
+	// immutableEnforcedByOwner reports immutable releases as owner-enforced.
+	immutableEnforcedByOwner bool
 	// afterRequest runs after each response is prepared, e.g. to cancel.
 	afterRequest func(request string)
 	requests     []string
@@ -74,6 +78,7 @@ func newEnableFixture(state string) *enableFixture {
 	for _, id := range []security.CheckID{
 		security.LegacyProtection, security.PrivateReporting, security.PushProtection,
 		security.DependabotAlerts, security.DependabotUpdates, security.CodeQLSetup,
+		security.ReleaseImmutability,
 	} {
 		states[id] = state
 	}
@@ -184,7 +189,7 @@ func (tr fixtureTransport) respond(method, path string) (int, string) {
 		switch method + " " + path {
 		case writeProtection:
 			return http.StatusOK, `{"url":"https://github.example.com/api/v3/protection"}`
-		case writePVR, writeAlerts, writeFixes:
+		case writePVR, writeAlerts, writeFixes, writeImmutable:
 			return http.StatusNoContent, ""
 		case writePush:
 			return http.StatusOK, `{"default_branch":"release/test","private":false,"security_and_analysis":{"secret_scanning_push_protection":{"status":"enabled"}}}`
@@ -265,6 +270,9 @@ func (tr fixtureTransport) respond(method, path string) (int, string) {
 			return http.StatusOK, `{"state":"not-configured"}`
 		}
 		return http.StatusNotFound, notFound
+	case immutablePath:
+		return enabledBoolean(state(security.ReleaseImmutability),
+			fmt.Sprintf(`{"enabled":%%t,"enforced_by_owner":%t}`, f.immutableEnforcedByOwner))
 	case profilePath:
 		if f.policy == "" {
 			return http.StatusInternalServerError, `{"message":"Server Error"}`

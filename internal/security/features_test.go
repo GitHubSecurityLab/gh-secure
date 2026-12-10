@@ -7,15 +7,15 @@ import (
 
 // TestSelectFeatures checks defaults, canonical ordering, and deduplication.
 func TestSelectFeatures(t *testing.T) {
-	all := []Feature{BranchProtection, VulnerabilityReporting, SecretScanning, Dependabot, CodeScanning}
+	all := []Feature{BranchProtection, VulnerabilityReporting, SecretScanning, Dependabot, CodeScanning, ImmutableReleases}
 	tests := []struct {
 		name  string
 		input []string
 		want  []Feature
 	}{
 		{"default all", nil, all},
-		{"long names reversed", []string{"code-scanning", "dependabot", "secret-scanning", "vulnerability-reporting", "branch-protection"}, all},
-		{"aliases reversed", []string{"cs", "dep", "ss", "vr", "bp"}, all},
+		{"long names reversed", []string{"immutable-releases", "code-scanning", "dependabot", "secret-scanning", "vulnerability-reporting", "branch-protection"}, all},
+		{"aliases reversed", []string{"ir", "cs", "dep", "ss", "vr", "bp"}, all},
 		{"mixed duplicates", []string{"cs", "bp", "branch-protection", "code-scanning", "dep", "dep"}, []Feature{BranchProtection, Dependabot, CodeScanning}},
 	}
 	for _, test := range tests {
@@ -40,6 +40,7 @@ func TestFeatureNamesAndAliases(t *testing.T) {
 		{"secret-scanning", "ss", SecretScanning},
 		{"dependabot", "dep", Dependabot},
 		{"code-scanning", "cs", CodeScanning},
+		{"immutable-releases", "ir", ImmutableReleases},
 	}
 	for _, test := range tests {
 		for _, name := range []string{test.name, test.alias} {

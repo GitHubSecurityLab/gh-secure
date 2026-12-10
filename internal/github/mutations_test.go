@@ -44,6 +44,7 @@ func TestMutationContracts(t *testing.T) {
 		{"CodeQL accepted", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 202, `{"run_id":123,"run_url":"https://api.github.com/repos/owner/repo/code-scanning/default-setup/runs/123"}`, "https://api.github.com/repos/owner/repo/code-scanning/default-setup/runs/123"},
 		{"CodeQL synchronous", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 200, `{}`, ""},
 		{"CodeQL optional tracking", security.CodeQLSetup, http.MethodPatch, "/code-scanning/default-setup", `{"state":"configured","query_suite":"default"}`, 202, `{}`, ""},
+		{"immutable releases", security.ReleaseImmutability, http.MethodPut, "/immutable-releases", "", 204, "", ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -115,6 +116,7 @@ func TestMutationFailuresAreNotRetried(t *testing.T) {
 		{security.CodeQLSetup, 409, "PATCH", "/code-scanning/default-setup", "in progress"},
 		{security.CodeQLSetup, 503, "PATCH", "/code-scanning/default-setup", "host support"},
 		{security.CodeQLSetup, 429, "PATCH", "/code-scanning/default-setup", "rate limited"},
+		{security.ReleaseImmutability, 409, "PUT", "/immutable-releases", "in progress"},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", test.check, test.status), func(t *testing.T) {
 			calls := 0

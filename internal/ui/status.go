@@ -9,7 +9,7 @@ import (
 	"github.com/GitHubSecurityLab/gh-secure/internal/security"
 )
 
-// RenderStatus writes six-check results and independent active-ruleset information.
+// RenderStatus writes check results and independent active-ruleset information.
 // Not-applicable checks are excluded from totals; unknown checks never count as enabled.
 func (s Streams) RenderStatus(report security.StatusReport) error {
 	var text strings.Builder
@@ -58,19 +58,20 @@ func (s Streams) RenderStatus(report security.StatusReport) error {
 			fmt.Fprintf(&text, "  Active rulesets: %s\n", rulesetsSummary(report.Rulesets))
 		}
 	}
-	complete := len(report.Checks) == 6
-	summaryLabel := "Summary (6 checks)"
+	total := security.CheckCount()
+	complete := len(report.Checks) == total
+	summaryLabel := fmt.Sprintf("Summary (%d checks)", total)
 	if !complete {
 		summaryLabel = "Partial summary"
 	}
-	if complete && report.ApplicableCount() != 6 {
+	if complete && report.ApplicableCount() != total {
 		summaryLabel = fmt.Sprintf("Summary (%d applicable checks)", report.ApplicableCount())
 	}
 	fmt.Fprintf(&text, "\n%s: %d enabled, %d disabled, %d unknown, %d unsupported\n",
 		summaryLabel, report.Count(security.Enabled), report.Count(security.Disabled),
 		report.Count(security.Unknown), report.Count(security.Unsupported))
 	if !complete {
-		fmt.Fprintf(&text, "Inspection incomplete: %d/6 checks completed\n", len(report.Checks))
+		fmt.Fprintf(&text, "Inspection incomplete: %d/%d checks completed\n", len(report.Checks), total)
 	}
 	baseURL := report.Repository.Target.WebURL()
 	text.WriteByte('\n')

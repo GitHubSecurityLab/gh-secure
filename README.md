@@ -11,6 +11,7 @@ A [GitHub CLI](https://cli.github.com) extension to enable security features on 
 - Prevent malicious actors from exploiting publicly known vulnerabilities in your dependencies
 - Prevent unwanted access and modifications to your project
 - Prevent 0-days and exploits by keeping your security vulnerabilities private until they're fixed
+- Prevent supply chain attacks that swap the tags or assets of your published releases
 
 Private and internal repositories can have different product requirements: GitHub Secret Protection is required for secret scanning and push protection, and GitHub Code Security may be required for CodeQL default setup. Private vulnerability reporting is available only for public repositories.
 
@@ -101,10 +102,13 @@ Pass one or more feature names to enable only specific features. If none are spe
 | `secret-scanning` | `ss` |
 | `dependabot` | `dep` |
 | `code-scanning` | `cs` |
+| `immutable-releases` | `ir` |
+
+`immutable-releases` is available in the Go implementation (version `2.0.0` and later); the `1.x` Bash extension does not support it.
 
 ## Security Features
 
-This tool enables five security features based on [GitHub Security Lab recommendations](https://securitylab.github.com/protect-your-project.html):
+This tool enables six security features based on [GitHub Security Lab recommendations](https://securitylab.github.com/protect-your-project.html):
 
 ### 1. Branch Protection
 Branch protection blocks unwanted changes to your project. Prevent accidental or malicious commits that may introduce vulnerabilities or disrupt the stability of your project. Branch rules give you flexible control over who can force push, delete, etc. If your repository already has active [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), `gh secure` will warn you before enabling legacy branch protection to avoid overlapping or conflicting rules. [Documentation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches)
@@ -123,6 +127,10 @@ Dependabot keeps your dependencies safe effortlessly. Automatically checks your 
 ### 5. Code Scanning (CodeQL)
 GitHub code scanning automatically detects common security vulnerabilities in your project and in your pull requests. Resolve them manually or with the help of Copilot Autofix AI-powered suggestions, before they are exploited against you and your users. [Documentation](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning)
 Private/internal repositories may require GitHub Code Security; confirm plan availability and organization policy before enabling CodeQL default setup.
+
+### 6. Immutable Releases
+Immutable releases lock the Git tag and assets of each release once it is published, so they cannot be moved, replaced, or deleted. This protects your users from supply chain attacks that tamper with published releases, and each immutable release gets a release attestation that can be verified. Enabling it affects only releases published afterwards. [Documentation](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+If an owner enforces immutable releases for the repository, `gh secure` reports the setting as managed and does not change it.
 
 ## Troubleshooting
 
@@ -147,7 +155,7 @@ Some organizations have policies that restrict branch protection. Contact your o
 
 ### What permissions do I need and why?
 
-You need **admin** or **maintain** permissions on the target repository. This is because enabling security features (branch protection rules, code scanning, secret scanning, Dependabot, and vulnerability reporting) requires write access to repository settings. For organization repositories, you may also need the `admin:org` OAuth scope — run `gh auth refresh -s admin:org` to add it.
+You need **admin** or **maintain** permissions on the target repository. This is because enabling security features (branch protection rules, code scanning, secret scanning, Dependabot, vulnerability reporting, and immutable releases) requires write access to repository settings. For organization repositories, you may also need the `admin:org` OAuth scope — run `gh auth refresh -s admin:org` to add it.
 
 ### How do I authenticate?
 
@@ -162,6 +170,7 @@ Enabling these features adds protective guardrails but does not change your sour
 - **Dependabot** will open pull requests to update vulnerable dependencies — you still decide whether to merge them.
 - **Code scanning** runs on every push and pull request; findings appear as alerts but do not block merges unless you configure that separately.
 - **Private vulnerability reporting** opens a channel for external reporters but does not expose any private information.
+- **Immutable releases** prevent changes to a release's tag and assets after it is published. Release workflows that upload assets after publishing must instead [create a draft release, attach the assets, then publish it](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes).
 
 All of these settings can be reverted at any time from your repository settings, with no impact on the project.
 

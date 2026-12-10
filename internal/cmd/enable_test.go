@@ -18,7 +18,7 @@ const (
 		"  1) Confirm all features at once\n" +
 		"  2) Confirm each feature step by step\n" +
 		"Choose 1 or 2: "
-	allFeaturesPrompt = "Enable 5 security feature(s) on github.example.com/owner/repo (branch-protection, vulnerability-reporting, secret-scanning, dependabot, code-scanning)? [y/N]: "
+	allFeaturesPrompt = "Enable 6 security feature(s) on github.example.com/owner/repo (branch-protection, vulnerability-reporting, secret-scanning, dependabot, code-scanning, immutable-releases)? [y/N]: "
 	retryPrompt       = "Please answer y or n [y/N]: "
 	overlapPrompt     = "Active rulesets exist (1 (\"org policy\"); not proof of default-branch protection) and may already govern the default branch.\n" +
 		"Add legacy branch protection anyway? Rulesets will not be changed. [y/N]: "
@@ -47,19 +47,19 @@ func TestEnableInteractiveSelections(t *testing.T) {
 			outcomes: allOutcomes("applied"),
 		},
 		{
-			name: "default step by step with re-prompts", input: "3\n2\ny\nn\nmaybe\nY\nyes\n\n", canPrompt: true,
+			name: "default step by step with re-prompts", input: "3\n2\ny\nn\nmaybe\nY\nyes\n\ny\n", canPrompt: true,
 			prompts: modePrompt + "Please choose 1 or 2: " +
 				"Enable branch-protection? [y/N]: Enable vulnerability-reporting? [y/N]: " +
 				"Enable secret-scanning? [y/N]: " + retryPrompt +
-				"Enable dependabot? [y/N]: Enable code-scanning? [y/N]: ",
-			writes: []string{writeProtection, writePush, writeAlerts, writeFixes},
+				"Enable dependabot? [y/N]: Enable code-scanning? [y/N]: Enable immutable-releases? [y/N]: ",
+			writes: []string{writeProtection, writePush, writeAlerts, writeFixes, writeImmutable},
 			outcomes: map[string]string{
 				"branch-protection": "applied", "vulnerability-reporting": "declined", "secret-scanning": "applied",
-				"dependabot": "applied", "code-scanning": "declined",
+				"dependabot": "applied", "code-scanning": "declined", "immutable-releases": "applied",
 			},
 		},
 		{
-			name: "explicit all features use one confirmation", args: []string{"cs", "dep", "ss", "vr", "bp"}, input: "y\n", canPrompt: true,
+			name: "explicit all features use one confirmation", args: []string{"ir", "cs", "dep", "ss", "vr", "bp"}, input: "y\n", canPrompt: true,
 			prompts: allFeaturesPrompt, writes: allWrites, outcomes: allOutcomes("applied"),
 		},
 		{
@@ -82,13 +82,14 @@ func TestEnableInteractiveSelections(t *testing.T) {
 			name: "default mode skipped when only one feature needs changes", input: "y\n", canPrompt: true,
 			enabled: []security.CheckID{
 				security.LegacyProtection, security.PrivateReporting, security.PushProtection,
-				security.DependabotAlerts, security.DependabotUpdates,
+				security.DependabotAlerts, security.DependabotUpdates, security.ReleaseImmutability,
 			},
 			prompts: "Enable 1 security feature(s) on github.example.com/owner/repo (code-scanning)? [y/N]: ",
 			writes:  []string{writeCodeQL},
 			outcomes: map[string]string{
 				"branch-protection": "already enabled", "vulnerability-reporting": "already enabled",
 				"secret-scanning": "already enabled", "dependabot": "already enabled", "code-scanning": "applied",
+				"immutable-releases": "already enabled",
 			},
 		},
 		{
@@ -156,7 +157,7 @@ func TestEnableInteractiveSelections(t *testing.T) {
 // TestEnableRulesetSafeguard checks that --yes never approves an active-ruleset
 // overlap and that an unanswerable safeguard skips only branch protection.
 func TestEnableRulesetSafeguard(t *testing.T) {
-	others := []string{writePVR, writePush, writeAlerts, writeFixes, writeCodeQL}
+	others := allWrites[1:]
 	blocked := "Error: security enablement incomplete: branch-protection: active-ruleset overlap was not approved: "
 	tests := []struct {
 		name      string
@@ -239,7 +240,7 @@ func TestEnablePermissionPreflight(t *testing.T) {
 	}{
 		{"denied", `{"admin":false,"maintain":false,"push":true}`, 1, 1, denied},
 		{"undisclosed", "", 1, 1, denied},
-		{"maintain", `{"admin":false,"maintain":true}`, 0, 14, ""},
+		{"maintain", `{"admin":false,"maintain":true}`, 0, 16, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -265,7 +266,7 @@ func TestEnablePrivateRepository(t *testing.T) {
 			fixture.internal = visibility == "internal"
 			fixture.secretScanning = "enabled"
 			run := fixture.run(t, t.Context(), []string{"--yes"}, strings.NewReader(""), false)
-			wantWrites := []string{writeProtection, writePush, writeAlerts, writeFixes, writeCodeQL}
+			wantWrites := []string{writeProtection, writePush, writeAlerts, writeFixes, writeCodeQL, writeImmutable}
 			if run.code != 0 || !slices.Equal(fixture.writes(), wantWrites) || slices.Contains(fixture.requests, "GET "+pvrPath) {
 				t.Fatalf("code=%d requests=%q stderr=%q", run.code, fixture.requests, run.errOut)
 			}
@@ -276,7 +277,8 @@ func TestEnablePrivateRepository(t *testing.T) {
 			if run.errOut != warning {
 				t.Errorf("stderr=%q; want %q", run.errOut, warning)
 			}
-			want := uniformOutcomes("applied", security.BranchProtection, security.SecretScanning, security.Dependabot, security.CodeScanning)
+			want := uniformOutcomes("applied", security.BranchProtection, security.SecretScanning, security.Dependabot,
+				security.CodeScanning, security.ImmutableReleases)
 			if got := summaryOutcomes(t, run.out); !maps.Equal(got, want) {
 				t.Errorf("outcomes=%v; want %v", got, want)
 			}
@@ -324,7 +326,7 @@ func TestEnablePrivateSecretScanningWithoutEntitlementFailsClosed(t *testing.T) 
 	fixture := newEnableFixture("disabled")
 	fixture.private = true
 	run := fixture.run(t, t.Context(), []string{"--yes"}, strings.NewReader(""), false)
-	wantWrites := []string{writeProtection, writeAlerts, writeFixes, writeCodeQL}
+	wantWrites := []string{writeProtection, writeAlerts, writeFixes, writeCodeQL, writeImmutable}
 	if run.code != 1 || !slices.Equal(fixture.writes(), wantWrites) || slices.Contains(fixture.writes(), writePush) {
 		t.Fatalf("code=%d writes=%q stderr=%q", run.code, fixture.writes(), run.errOut)
 	}
@@ -460,10 +462,22 @@ func TestEnableUnknownPerFeaturePolicyPreservesIndependentWrites(t *testing.T) {
 	fixture.secretScanning = "enabled"
 	fixture.configurationBody = `{"status":"enforced","configuration":{"enforcement":"enforced","dependabot_alerts":"not_set","dependabot_security_updates":"not_set","code_scanning_default_setup":"not_set"}}`
 	run := fixture.run(t, t.Context(), []string{"--yes"}, strings.NewReader(""), false)
-	wantWrites := []string{writeProtection, writeAlerts, writeFixes, writeCodeQL}
+	wantWrites := []string{writeProtection, writeAlerts, writeFixes, writeCodeQL, writeImmutable}
 	if run.code != 1 || !slices.Equal(fixture.writes(), wantWrites) ||
 		!strings.Contains(run.errOut, "configuration's setting is missing or unrecognized") {
 		t.Fatalf("code=%d writes=%q stderr=%q", run.code, fixture.writes(), run.errOut)
+	}
+}
+
+// TestEnableOwnerEnforcedImmutableReleasesAreManaged leaves an owner-enforced
+// setting untouched even when it reports disabled.
+func TestEnableOwnerEnforcedImmutableReleasesAreManaged(t *testing.T) {
+	fixture := newEnableFixture("disabled")
+	fixture.immutableEnforcedByOwner = true
+	run := fixture.run(t, t.Context(), []string{"ir", "--yes"}, strings.NewReader(""), false)
+	if run.code != 0 || len(fixture.writes()) != 0 ||
+		summaryOutcomes(t, run.out)["immutable-releases"] != string(security.OutcomeManaged) {
+		t.Fatalf("code=%d writes=%q stdout=%q stderr=%q", run.code, fixture.writes(), run.out, run.errOut)
 	}
 }
 
@@ -489,7 +503,7 @@ func TestEnableOutcomesAndFollowUp(t *testing.T) {
 			},
 			writes: []string{}, outcomes: allOutcomes("already enabled"),
 			lines: []string{
-				"Totals: 0 applied, 5 already enabled, 0 planned, 0 declined, 0 partial, 0 failed, 0 not attempted",
+				"Totals: 0 applied, 6 already enabled, 0 planned, 0 declined, 0 partial, 0 failed, 0 not attempted",
 				"Private reporting: https://github.example.com/owner/repo/security/advisories/new",
 				"Security policy: https://github.example.com/owner/repo/blob/main/SECURITY.md",
 			},
@@ -522,10 +536,10 @@ func TestEnableOutcomesAndFollowUp(t *testing.T) {
 			code: 1, writes: allWrites,
 			outcomes: map[string]string{
 				"branch-protection": "applied", "vulnerability-reporting": "failed", "secret-scanning": "applied",
-				"dependabot": "partial", "code-scanning": "applied",
+				"dependabot": "partial", "code-scanning": "applied", "immutable-releases": "applied",
 			},
 			lines: []string{
-				"Totals: 3 applied, 0 already enabled, 0 planned, 0 declined, 1 partial, 1 failed, 0 not attempted",
+				"Totals: 4 applied, 0 already enabled, 0 planned, 0 declined, 1 partial, 1 failed, 0 not attempted",
 				"    CodeQL default setup                 applied; configuration accepted, analysis may still be running: https://github.example.com/owner/repo/actions/runs/42",
 				"Security settings: https://github.example.com/owner/repo/settings/security_analysis",
 				"Security overview: https://github.example.com/owner/repo/security",
@@ -579,12 +593,12 @@ func TestEnableDryRun(t *testing.T) {
 		outcomes  map[string]string
 		lines     []string
 	}{
-		{name: "all five groups with yes", args: []string{"--dry-run", "--yes"}, outcomes: allOutcomes("planned"),
+		{name: "all six groups with yes", args: []string{"--dry-run", "--yes"}, outcomes: allOutcomes("planned"),
 			lines: []string{
 				"Dry run: settings are inspected, but no changes will be made.",
 				"Dry-run summary for github.example.com/owner/repo (no changes were made)",
 				"    Dependabot alerts                    planned (would enable)",
-				"Totals: 0 applied, 0 already enabled, 5 planned, 0 declined, 0 partial, 0 failed, 0 not attempted",
+				"Totals: 0 applied, 0 already enabled, 6 planned, 0 declined, 0 partial, 0 failed, 0 not attempted",
 			}},
 		{name: "confirmation approved", args: []string{"-n"}, input: "1\ny\n", canPrompt: true, outcomes: allOutcomes("planned")},
 		{name: "confirmation declined", args: []string{"-n"}, input: "1\nn\n", canPrompt: true, outcomes: allOutcomes("declined")},
@@ -645,11 +659,12 @@ func TestEnableCancellation(t *testing.T) {
 		want := map[string]string{
 			"branch-protection": "applied", "vulnerability-reporting": "applied",
 			"secret-scanning": "not attempted", "dependabot": "not attempted", "code-scanning": "not attempted",
+			"immutable-releases": "not attempted",
 		}
 		if got := summaryOutcomes(t, run.out); !maps.Equal(got, want) {
 			t.Errorf("outcomes=%v; want %v", got, want)
 		}
-		if run.errOut != "Error: security enablement incomplete: interrupted with 3 feature(s) not attempted: context canceled\n" {
+		if run.errOut != "Error: security enablement incomplete: interrupted with 4 feature(s) not attempted: context canceled\n" {
 			t.Errorf("stderr=%q", run.errOut)
 		}
 	})

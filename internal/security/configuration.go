@@ -35,8 +35,10 @@ func ConfigurationControl(repo repository.Repository, check CheckID) (Inspection
 func enforcedConfigurationControl(configuration *repository.SecurityConfiguration, check CheckID) (Inspection, bool) {
 	var value string
 	switch check {
-	case LegacyProtection:
-		// Code security configurations do not configure legacy branch protection.
+	case LegacyProtection, ReleaseImmutability:
+		// Code security configurations do not configure legacy branch protection
+		// or release immutability; owner enforcement of the latter is inspected
+		// directly from its endpoint.
 		return Inspection{}, false
 	case PrivateReporting:
 		value = configuration.PrivateVulnerabilityReporting

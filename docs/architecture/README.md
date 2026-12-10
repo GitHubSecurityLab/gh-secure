@@ -72,7 +72,7 @@ globals, or process exit calls.
   URLs, and response/error decoding. Encode branch names correctly as path
   parameters. Never treat every HTTP error as "disabled."
 - **Feature implementations:** inspect current state and describe/apply missing
-  operations. Keep the five canonical names and aliases in one ordered registry.
+  operations. Keep the six canonical names and aliases in one ordered registry.
   Feature plans live in `internal/security`, depend on a narrow `Writer`
   interface, and snapshot inspections without I/O. Only known-disabled settings
   may invoke the writer; unknown/unsupported states remain failures. Keep simple

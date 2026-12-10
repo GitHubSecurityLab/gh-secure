@@ -43,7 +43,7 @@ type Dependencies struct {
 	WorkflowCheck func(context.Context, StatusOptions) error
 	// Enable handles the selected feature groups and enablement flags.
 	Enable func(context.Context, EnableOptions) error
-	// Status handles inspection of all six settings checks.
+	// Status handles inspection of every settings check.
 	Status func(context.Context, StatusOptions) error
 	// Provenance handles workflow adoption checks and local enablement assistance.
 	Provenance func(context.Context, ProvenanceOptions) error
@@ -135,7 +135,7 @@ func NewRoot(version string, streams ui.Streams, deps Dependencies) *cobra.Comma
 	statusCommand := &cobra.Command{
 		Use:     "status",
 		Short:   "Inspect repository settings and workflow provenance configuration",
-		Long:    "Inspect six settings checks and default-branch workflow provenance configuration without making changes.\n\nPublic-only checks are not applicable on private/internal repositories and are excluded from totals. Unknown visibility remains unknown. Active rulesets are reported separately and do not count as legacy branch protection. Workflow source inspection does not verify published artifact provenance.",
+		Long:    "Inspect seven settings checks and default-branch workflow provenance configuration without making changes.\n\nPublic-only checks are not applicable on private/internal repositories and are excluded from totals. Unknown visibility remains unknown. Active rulesets are reported separately and do not count as legacy branch protection. Workflow source inspection does not verify published artifact provenance.",
 		Version: version,
 		Args: func(command *cobra.Command, args []string) error {
 			if len(args) > 0 {

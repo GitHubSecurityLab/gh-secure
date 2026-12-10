@@ -40,6 +40,12 @@ var featureGuidance = map[security.Feature]struct {
 		"CodeQL default setup detects common vulnerabilities in code and pull requests.",
 		"https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning",
 	},
+	security.ImmutableReleases: {
+		"Immutable Releases",
+		"Locks the tag and assets of each release once it is published, so they cannot be swapped or tampered with. " +
+			"Applies to future releases; workflows that upload assets after publishing must draft, attach assets, then publish.",
+		"https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases",
+	},
 }
 
 // RenderPreflight warns when visibility changes feature availability.
