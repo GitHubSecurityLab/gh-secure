@@ -66,13 +66,15 @@ plus a pinned `actions/attest` step placed after the publishing step, or the
 publisher-native switch for npm (`--provenance`) and the PyPI publish action.
 Where one exists, a check command follows: `gh attestation verify` for
 attest-based fixes and `npm audit signatures` for npm. A single literal,
-repository-relative `gh release` file argument list, in a step that does not
-change directory, becomes the subject. Other file publishers get a
+repository-relative `gh release` file argument list, with no `${{ }}`
+expressions and in a step that does not change directory, becomes the subject. Other file publishers get a
 conventional build-output path, such as `dist/*` for twine, marked for
 adjustment; release steps whose files can't be read safely get a placeholder. A Docker build/push step's digest is read
 from its step id, and the fix asks for an id only when the step lacks one.
 Commands for repositories on hosts other than github.com set `GH_HOST` for
-`gh secure` and pass `--hostname` to `gh attestation verify`. Unresolved actions, reusable workflows and
+`gh secure` and pass `--hostname` to `gh attestation verify`. The report offers
+`provenance assist` only for a Docker build/push finding on github.com whose job
+assist would accept. Unresolved actions, reusable workflows and
 conditional configuration are listed as review findings. Run steps with no
 publishing signal are still never evidence of no publishing, but are counted
 rather than listed; `gh secure provenance --details` lists each one. Findings

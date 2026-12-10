@@ -164,7 +164,8 @@ finding order. Findings carry the step name, line and publishing command so
 readers can locate them; `RemedyFor` in `guidance.go` turns a missing finding
 into a job-scoped fix snippet. `internal/ui/provenance.go` renders the
 verdict-first report, collapsing unrecognized run steps unless `--details` is
-set, and offering `provenance assist` only for jobs `AssistanceTarget` accepts.
+set, and offering `provenance assist` only for Docker build-push findings in
+github.com jobs whose source `AssistableJobs` says assist would accept.
 Workflows decode once through `decodeWorkflow` so YAML alias limits apply to the
 whole document. Command handlers retrieve sources, render results and dispatch
 explicitly consented enablement assistance only when no configuration exists.

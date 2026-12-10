@@ -47,8 +47,8 @@ type step struct {
 }
 
 // decodeWorkflow decodes with one decoder, so yaml.v3's alias expansion limit
-// and duplicate-key checks apply to the whole document, then records job and
-// step lines from the parsed node tree.
+// applies to the whole document, then records job and step lines from the
+// parsed node tree.
 func decodeWorkflow(data []byte) (workflow, error) {
 	var w workflow
 	var document yaml.Node
@@ -73,10 +73,15 @@ func decodeWorkflow(data []byte) (workflow, error) {
 		}
 		j.Line = node.Line
 		if steps := mappingValue(node, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
-			for k, item := range steps.Content {
-				if k < len(j.Steps) {
-					j.Steps[k].Line = resolveAlias(item).Line
+			// Decoding drops null items, so they take no slot in j.Steps.
+			k := 0
+			for _, item := range steps.Content {
+				item = resolveAlias(item)
+				if item.Tag == "!!null" || k >= len(j.Steps) {
+					continue
 				}
+				j.Steps[k].Line = item.Line
+				k++
 			}
 		}
 		w.Jobs[key] = j

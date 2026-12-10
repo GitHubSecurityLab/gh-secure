@@ -23,6 +23,9 @@ const AttestAction = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
 // AttestActionVersion is the release tag of the commit AttestAction pins.
 const AttestActionVersion = "v4.2.2"
 
+// buildPushAction is the only publisher assist drafts attestations for.
+const buildPushAction = "docker/build-push-action@"
+
 // AttestStepName is the only display name a suggested attestation step may use.
 const AttestStepName = "Attest build provenance"
 
@@ -38,17 +41,21 @@ type WorkflowTarget struct {
 
 // AssistanceTarget selects an unambiguous OCI publisher from workflow source only.
 func AssistanceTarget(data []byte, file, jobID, sha, repo string) (WorkflowTarget, error) {
-	target := WorkflowTarget{Workflow: file, Job: jobID, SHA: sha}
 	var w workflow
 	if err := yaml.Unmarshal(data, &w); err != nil {
-		return target, errors.New("invalid workflow YAML")
+		return WorkflowTarget{Workflow: file, Job: jobID, SHA: sha}, errors.New("invalid workflow YAML")
 	}
+	return assistanceTarget(w, file, jobID, sha, repo)
+}
+
+func assistanceTarget(w workflow, file, jobID, sha, repo string) (WorkflowTarget, error) {
+	target := WorkflowTarget{Workflow: file, Job: jobID, SHA: sha}
 	j, ok := w.Jobs[jobID]
 	if !ok {
 		return target, errors.New("selected workflow job does not exist")
 	}
 	for _, s := range j.Steps {
-		if !strings.HasPrefix(s.Uses, "docker/build-push-action@") || s.With["push"] != "true" {
+		if !strings.HasPrefix(s.Uses, buildPushAction) || s.With["push"] != "true" {
 			continue
 		}
 		if target.Name != "" {
@@ -69,15 +76,32 @@ func AssistanceTarget(data []byte, file, jobID, sha, repo string) (WorkflowTarge
 	return target, nil
 }
 
-// AssistAvailable reports whether assist would accept the job in this source,
-// so guidance offers it only where it can draft a change.
-func AssistAvailable(data []byte, file, jobID, sha, repo string) bool {
-	target, err := AssistanceTarget(data, file, jobID, sha, repo)
-	if err != nil {
-		return false
+// AssistSupports reports whether f is the kind of publisher assist drafts
+// attestations for.
+func AssistSupports(f ConfigurationFinding) bool {
+	return f.Kind == KindOCI && strings.HasPrefix(f.Publisher, buildPushAction)
+}
+
+// AssistableJobs returns the jobs in a workflow source that assist would
+// accept, so guidance offers it only where it can draft a change. The source
+// is decoded once however many jobs it has.
+func AssistableJobs(data []byte, file, sha, repo string) map[string]bool {
+	var w workflow
+	var node map[string]any
+	if yaml.Unmarshal(data, &w) != nil || decodeSingleDocument(data, &node) != nil {
+		return nil
 	}
-	_, err = assistanceSubject(data, target, repo)
-	return err == nil
+	jobs := make(map[string]bool)
+	for jobID := range w.Jobs {
+		target, err := assistanceTarget(w, file, jobID, sha, repo)
+		if err != nil {
+			continue
+		}
+		if _, err := assistanceDigest(w, node, target, repo); err == nil {
+			jobs[jobID] = true
+		}
+	}
+	return jobs
 }
 
 // Suggestion is a validated, unapplied workflow replacement.
@@ -339,13 +363,19 @@ func assistanceSubject(data []byte, a WorkflowTarget, repo string) (string, erro
 	if err := yaml.Unmarshal(data, &w); err != nil {
 		return "", errors.New("invalid local workflow")
 	}
-	j, ok := w.Jobs[a.Job]
-	if !ok {
-		return "", errors.New("producing job not found")
-	}
 	var node map[string]any
 	if err := yaml.Unmarshal(data, &node); err != nil {
 		return "", err
+	}
+	return assistanceDigest(w, node, a, repo)
+}
+
+// assistanceDigest returns the digest expression of the target's publisher,
+// rejecting jobs whose source assist can't extend safely.
+func assistanceDigest(w workflow, node map[string]any, a WorkflowTarget, repo string) (string, error) {
+	j, ok := w.Jobs[a.Job]
+	if !ok {
+		return "", errors.New("producing job not found")
 	}
 	jobs, ok := node["jobs"].(map[string]any)
 	if !ok {
@@ -355,10 +385,8 @@ func assistanceSubject(data []byte, a WorkflowTarget, repo string) (string, erro
 	if !ok {
 		return "", errors.New("invalid producing job")
 	}
-	if _, hasJobPermissions := jobNode["permissions"].(map[string]any); !hasJobPermissions {
-		if _, hasRootPermissions := node["permissions"].(map[string]any); !hasRootPermissions {
-			return "", errors.New("workflow needs explicit map-form token permissions before safe additive assistance; use manual guidance")
-		}
+	if !mapFormPermissions(node, jobNode) {
+		return "", errors.New("workflow needs explicit map-form token permissions before safe additive assistance; use manual guidance")
 	}
 	steps, ok := jobNode["steps"].([]any)
 	if !ok {
@@ -366,7 +394,7 @@ func assistanceSubject(data []byte, a WorkflowTarget, repo string) (string, erro
 	}
 	found := ""
 	for i, s := range j.Steps {
-		if !strings.HasPrefix(s.Uses, "docker/build-push-action@") || s.With["push"] != "true" || len(s.With) == 0 {
+		if !strings.HasPrefix(s.Uses, buildPushAction) || s.With["push"] != "true" || len(s.With) == 0 {
 			continue
 		}
 		if j.If != "" || s.If != "" {
@@ -391,6 +419,18 @@ func assistanceSubject(data []byte, a WorkflowTarget, repo string) (string, erro
 		return "", errors.New("no supported OCI digest output; use manual attestation guidance")
 	}
 	return found, nil
+}
+
+// mapFormPermissions reports whether the job's effective permissions are a
+// map that a suggestion can extend: the job's own, or else the workflow's.
+// Validation requires the job's permissions to remain a map.
+func mapFormPermissions(node, jobNode map[string]any) bool {
+	if permissions, declared := jobNode["permissions"]; declared {
+		_, isMap := permissions.(map[string]any)
+		return isMap
+	}
+	_, isMap := node["permissions"].(map[string]any)
+	return isMap
 }
 
 func regexpID(value string) bool {

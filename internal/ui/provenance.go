@@ -91,8 +91,9 @@ func (s Streams) RenderProvenance(report ProvenanceReport) error {
 	}
 	icon, color, message := verdictFor(groups, len(report.Scan.Sources))
 	s.verdict(&text, icon, color, message)
+	assistable := assistableJobs(report)
 	for _, f := range groups.missing {
-		s.renderMissing(&text, report, f)
+		s.renderMissing(&text, report, f, assistable(f))
 	}
 	s.renderReview(&text, report, groups)
 	s.renderUnrecognized(&text, report, groups.unrecognized)
@@ -160,7 +161,7 @@ func (s Streams) renderConfigured(text *strings.Builder, report ProvenanceReport
 	s.provenanceFooter(text)
 }
 
-func (s Streams) renderMissing(text *strings.Builder, report ProvenanceReport, f provenance.ConfigurationFinding) {
+func (s Streams) renderMissing(text *strings.Builder, report ProvenanceReport, f provenance.ConfigurationFinding, offerAssist bool) {
 	remedy := provenance.RemedyFor(f, repositoryReference(report.Target), provenance.EnterpriseHost(report.Target.Host))
 	text.WriteString("\n")
 	s.findingLocation(text, f)
@@ -174,7 +175,7 @@ func (s Streams) renderMissing(text *strings.Builder, report ProvenanceReport, f
 	for _, line := range strings.Split(strings.TrimRight(remedy.Snippet, "\n"), "\n") {
 		fmt.Fprintf(text, "%s%s\n", snippetIndent, line)
 	}
-	if assistAvailable(report, f) {
+	if offerAssist {
 		fmt.Fprintf(text, "\n%sOr draft it with Copilot (%s):\n%s%s\n", findingIndent, assistDisclosure, snippetIndent,
 			ghSecure(report.Target, assistCommand, shellArgument(repositoryReference(report.Target)),
 				shellArgument(f.Workflow), shellArgument(f.Job)))
@@ -313,12 +314,25 @@ func ghSecure(target repository.Target, format string, args ...any) string {
 	return command
 }
 
-// assistAvailable reports whether assist accepts the finding's job, judged
-// from the same default-branch source the report describes.
-func assistAvailable(report ProvenanceReport, f provenance.ConfigurationFinding) bool {
-	source, ok := report.Scan.Sources[f.Workflow]
-	return ok && provenance.AssistAvailable(source, f.Workflow, f.Job, report.Scan.SHA,
-		report.Target.Owner+"/"+report.Target.Name)
+// assistableJobs returns whether assist would draft a fix for a finding,
+// judged from the same default-branch source the report describes. Assist
+// works only with github.com remotes, and each workflow is checked once.
+func assistableJobs(report ProvenanceReport) func(provenance.ConfigurationFinding) bool {
+	byWorkflow := make(map[string]map[string]bool)
+	return func(f provenance.ConfigurationFinding) bool {
+		if !provenance.AssistSupports(f) || provenance.EnterpriseHost(report.Target.Host) != "" {
+			return false
+		}
+		jobs, checked := byWorkflow[f.Workflow]
+		if !checked {
+			if source, ok := report.Scan.Sources[f.Workflow]; ok {
+				jobs = provenance.AssistableJobs(source, f.Workflow, report.Scan.SHA,
+					report.Target.Owner+"/"+report.Target.Name)
+			}
+			byWorkflow[f.Workflow] = jobs
+		}
+		return jobs[f.Job]
+	}
 }
 
 func plural(count int, singular, many string) string {

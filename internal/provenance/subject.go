@@ -65,9 +65,9 @@ var releaseValueFlags = map[string]bool{
 	"--target": true, "-R": true, "--repo": true, "--discussion-category": true, "--notes-start-tag": true,
 }
 
-// changesDirectory matches a cd or pushd command, after which relative paths
-// in a script are no longer relative to the repository root.
-var changesDirectory = regexp.MustCompile(`(?:^|[\s;&|(])(?:cd|pushd)(?:[\s;&|)]|$)`)
+// changesDirectory matches a shell or PowerShell directory change, after
+// which relative paths in a script are no longer relative to the repository root.
+var changesDirectory = regexp.MustCompile(`(?i)(?:^|[\s;&|({])(?:cd|pushd|chdir|sl|set-location|push-location)(?:[\s;&|)}]|$)`)
 
 // relocated reports whether relative paths in the step's script might not be
 // relative to the repository root, where actions/attest resolves subject paths.
@@ -92,6 +92,10 @@ func releaseSubjects(script string) []string {
 		return nil
 	}
 	line, _, _ := strings.Cut(script[end:], "\n")
+	// Actions substitutes ${{ }} before the shell runs, so words can't be read.
+	if strings.Contains(line, "${{") {
+		return nil
+	}
 	words, ok := shellWords(line)
 	if !ok {
 		return nil
@@ -133,11 +137,25 @@ func shortValueCluster(word string) bool {
 	return len(word) > 2 && word[1] != '-' && strings.ContainsAny(word[1:], "tnFR")
 }
 
-// literalSubject accepts a file argument that the shell passes unchanged and
-// that can be written into a YAML block scalar and shown without escaping.
-// Line and paragraph separators would end a block scalar line in YAML.
+// literalSubject accepts a repository-relative file argument that
+// actions/attest resolves as the shell did: no variables, substitutions,
+// braces, subshells or ~, only globs. It must also be shown and written as a
+// YAML block scalar line without escaping, so it can't start or end with space.
 func literalSubject(file string) bool {
-	return file != "" && !strings.ContainsAny(file, "$`{~\u2028\u2029") && DisplayField(file) == file
+	return file != "" && strings.TrimSpace(file) == file && !strings.ContainsAny(file, "$`{}()~\u2028\u2029") &&
+		DisplayField(file) == file && insideRepository(file)
+}
+
+func insideRepository(file string) bool {
+	if strings.HasPrefix(file, "/") || strings.HasPrefix(file, `\`) {
+		return false
+	}
+	for _, segment := range strings.FieldsFunc(file, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // shellWords splits the arguments that follow a command, stopping at the

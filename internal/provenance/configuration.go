@@ -158,11 +158,12 @@ func CheckConfiguration(data []byte, file string) ([]ConfigurationFinding, error
 			continue
 		}
 		conditional := hasConditionalProvenance(j)
-		for _, s := range j.Steps {
+		outputs := outputStepIDs(j)
+		for i, s := range j.Steps {
 			if neverRuns(s.If) {
 				continue
 			}
-			finding, relevant := stepConfiguration(s, j, w)
+			finding, relevant := stepConfiguration(s, outputs[i], j, w)
 			if !relevant {
 				continue
 			}
@@ -188,7 +189,7 @@ func hasConditionalProvenance(j job) bool {
 	return false
 }
 
-func stepConfiguration(s step, j job, w workflow) (ConfigurationFinding, bool) {
+func stepConfiguration(s step, output outputStepID, j job, w workflow) (ConfigurationFinding, bool) {
 	finding := ConfigurationFinding{Publisher: s.Uses, State: StateReview, Step: s.Name, Line: s.Line}
 	if stepDeclaresProvenance(s) {
 		finding.Publisher, finding.Command = provenanceLabel(s), commandLine(s.Run, KindNPM)
@@ -214,8 +215,8 @@ func stepConfiguration(s step, j job, w workflow) (ConfigurationFinding, bool) {
 		switch {
 		case kind == KindRelease && !relocated(s, j, w):
 			finding.Subjects = releaseSubjects(s.Run)
-		case kind == KindOCI:
-			finding.StepID, finding.NewStepID = outputStepID(s, j)
+		case dockerBuildPush(s):
+			finding.StepID, finding.NewStepID = output.id, output.proposed
 		}
 		finding.Detail = "recognized " + kind + " publisher has no attestation step; publisher-native provenance configured elsewhere isn't detected"
 	case s.Uses != "" && !nonPublishingAction(s.Uses):
@@ -229,24 +230,39 @@ func stepConfiguration(s step, j job, w workflow) (ConfigurationFinding, bool) {
 	return finding, true
 }
 
-// outputStepID names the id guidance uses to read the step's outputs: its own,
-// or else one that no other step in the job uses.
-func outputStepID(s step, j job) (string, bool) {
-	if s.ID != "" {
-		if regexpID(s.ID) {
-			return s.ID, false
-		}
-		return "", false
-	}
+// outputStepID is the id guidance uses to read a Docker build step's outputs.
+type outputStepID struct {
+	id       string
+	proposed bool
+}
+
+// outputStepIDs names, for each step of j, its own id if expressions can use
+// it, or for a Docker build step without one, an id that no other step or
+// proposal in the job uses.
+func outputStepIDs(j job) []outputStepID {
 	used := make(map[string]bool)
-	for _, other := range j.Steps {
-		used[strings.ToLower(other.ID)] = true
+	for _, s := range j.Steps {
+		used[strings.ToLower(s.ID)] = true
 	}
-	id := "build"
-	for n := 2; used[id]; n++ {
-		id = "build-" + strconv.Itoa(n)
+	outputs := make([]outputStepID, len(j.Steps))
+	next := 1
+	for i, s := range j.Steps {
+		switch {
+		case s.ID != "":
+			if regexpID(s.ID) {
+				outputs[i].id = s.ID
+			}
+		case dockerBuildPush(s):
+			id := "build"
+			for used[id] {
+				next++
+				id = "build-" + strconv.Itoa(next)
+			}
+			used[id] = true
+			outputs[i] = outputStepID{id: id, proposed: true}
+		}
 	}
-	return id, true
+	return outputs
 }
 
 type registryPush int

@@ -190,7 +190,7 @@ func RepositoryReference(owner, name string) string {
 }
 
 // EnterpriseHost returns host for display in commands, or empty for
-// github.com, which gh selects by default.
+// github.com, where commands omit the host.
 func EnterpriseHost(host string) string {
 	if host == "" || host == "github.com" {
 		return ""

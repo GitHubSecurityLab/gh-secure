@@ -749,13 +749,47 @@ func TestImageRemedyReadsTheDigestFromTheStepID(t *testing.T) {
 	}
 }
 
-func TestReleaseSubjectsNeedRepositoryRelativePaths(t *testing.T) {
+func TestProposedStepIDsAreUniqueWithinAJob(t *testing.T) {
+	findings, err := CheckConfiguration([]byte(`jobs:
+  images:
+    steps:
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+      - id: build
+        run: make
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+`), ".github/workflows/image.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, f := range findings {
+		if f.Kind == KindOCI && f.NewStepID {
+			ids = append(ids, f.StepID)
+		}
+	}
+	if strings.Join(ids, ",") != "build-2,build-3" {
+		t.Fatalf("proposed ids %v, want build-2 and build-3", ids)
+	}
+}
+
+func TestReleaseSubjectsNeedLiteralRepositoryRelativePaths(t *testing.T) {
 	const release = "gh release create v1 dist/a.zip"
 	tests := []struct{ name, workflow string }{
 		{"step working directory", "jobs:\n  r:\n    steps:\n      - working-directory: pkg\n        run: " + release + "\n"},
 		{"job default", "jobs:\n  r:\n    defaults:\n      run:\n        working-directory: pkg\n    steps:\n      - run: " + release + "\n"},
 		{"workflow default", "defaults:\n  run:\n    working-directory: pkg\njobs:\n  r:\n    steps:\n      - run: " + release + "\n"},
 		{"cd in the script", "jobs:\n  r:\n    steps:\n      - run: cd pkg && " + release + "\n"},
+		{"Set-Location in the script", "jobs:\n  r:\n    steps:\n      - shell: pwsh\n        run: Set-Location pkg; " + release + "\n"},
+		{"absolute path", "jobs:\n  r:\n    steps:\n      - run: gh release create v1 /tmp/a.zip\n"},
+		{"parent directory", "jobs:\n  r:\n    steps:\n      - run: gh release create v1 dist/../../a.zip\n"},
+		{"leading space", "jobs:\n  r:\n    steps:\n      - run: gh release create v1 '  a.zip' b.zip\n"},
+		{"subshell", "jobs:\n  r:\n    steps:\n      - run: (set -x; gh release create v1 dist/a.zip)\n"},
+		{"expression tag", "jobs:\n  r:\n    steps:\n      - run: gh release create ${{ github.ref_name }} --generate-notes\n"},
+		{"expression flag value", "jobs:\n  r:\n    steps:\n      - run: gh release create v1 --title ${{ github.ref_name }} dist/a.zip\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -767,6 +801,16 @@ func TestReleaseSubjectsNeedRepositoryRelativePaths(t *testing.T) {
 				t.Fatalf("findings %+v", findings)
 			}
 		})
+	}
+}
+
+func TestFindingLinesSkipEmptyStepItems(t *testing.T) {
+	findings, err := CheckConfiguration([]byte("jobs:\n  r:\n    steps:\n      -\n      - ~\n      - run: npm publish\n"), ".github/workflows/r.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].Line != 6 {
+		t.Fatalf("findings %+v, want the npm publish step at line 6", findings)
 	}
 }
 
