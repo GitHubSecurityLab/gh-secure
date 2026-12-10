@@ -16,8 +16,8 @@ func TerminalSafe(text string) (string, bool) {
 	return escapeControls(text, true)
 }
 
-// displayField makes a single-line repository-controlled field inert.
-func displayField(text string) string {
+// DisplayField makes a single-line repository-controlled field inert on a terminal.
+func DisplayField(text string) string {
 	safe, _ := escapeControls(text, false)
 	return safe
 }

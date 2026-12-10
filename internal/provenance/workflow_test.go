@@ -21,6 +21,33 @@ func TestPublishingConfigurationNeedsNoArtifactResolution(t *testing.T) {
 		{script: "gh release list", kind: ""},
 		{script: "gh release download v1", kind: ""},
 		{script: "gh release delete v1", kind: ""},
+		{script: "goreleaser release --clean", kind: "release"},
+		{script: "docker buildx build --push -t ghcr.io/o/r .", kind: "oci"},
+		{script: "sudo podman push ghcr.io/o/r", kind: "oci"},
+		{script: "ko build ./cmd/app", kind: "oci"},
+		{script: "crane copy a b", kind: "oci"},
+		{script: "./mvnw -B compile jib:build", kind: "oci"},
+		{script: "./gradlew jib", kind: "oci"},
+		{script: "pack build app --publish", kind: "oci"},
+		{script: "docker build -t app .", kind: ""},
+		{script: "NODE_AUTH_TOKEN=x pnpm publish --no-git-checks", kind: "npm"},
+		{script: "npx lerna publish from-package", kind: "npm"},
+		{script: "yarn npm publish", kind: "npm"},
+		{script: "npm ci && npm test", kind: ""},
+		{script: "python -m twine upload dist/*", kind: "pypi"},
+		{script: "poetry publish --build", kind: "pypi"},
+		{script: "uv publish", kind: "pypi"},
+		{script: "uv run pytest", kind: ""},
+		{script: "bundle exec rake release", kind: "gem"},
+		{script: "cargo build --release", kind: ""},
+		{script: "cd crate && cargo publish --locked", kind: "crate"},
+		{script: "./gradlew publishToSonatype closeAndReleaseSonatypeStagingRepository", kind: "maven"},
+		{script: "./gradlew :lib:publish", kind: "maven"},
+		{script: "./gradlew publishToMavenLocal", kind: "unsupported"},
+		{script: "mvn release:perform", kind: "maven"},
+		{script: "dotnet nuget push bin/Release/app.nupkg --source nuget.org", kind: "nuget"},
+		{script: "dotnet pack -c Release", kind: ""},
+		{script: "./scripts/deploy-docs.sh", kind: "unsupported"},
 	}
 
 	for _, tt := range tests {
@@ -39,9 +66,9 @@ func TestAssistanceTargetUsesFutureBuildOutputWithoutAnArtifactDigest(t *testing
 		if err != nil || target.Name != "ghcr.io/o/r" {
 			t.Fatalf("target %+v error %v", target, err)
 		}
-		digest, err := assistanceSubject([]byte(source), target, "o/r")
-		if err != nil || digest != "${{ steps.image.outputs.digest }}" {
-			t.Fatalf("digest expression %s error %v", digest, err)
+		plan, err := localAssistancePlan([]byte(source), target, "o/r")
+		if err != nil || plan.inputs["subject-digest"] != "${{ steps.image.outputs.digest }}" {
+			t.Fatalf("plan %+v error %v", plan, err)
 		}
 	}
 }

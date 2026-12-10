@@ -45,7 +45,7 @@ type Dependencies struct {
 	Enable func(context.Context, EnableOptions) error
 	// Status handles inspection of all six settings checks.
 	Status func(context.Context, StatusOptions) error
-	// Provenance handles workflow adoption checks and local enablement assistance.
+	// Provenance handles workflow attestation configuration checks and local enablement assistance.
 	Provenance func(context.Context, ProvenanceOptions) error
 	// Authenticate confirms GitHub CLI credentials for the resolved host before
 	// enablement or status makes any request. Nil skips the check.
@@ -203,8 +203,10 @@ func Execute(ctx context.Context, args []string, version string, streams ui.Stre
 		return 0
 	}
 
-	if renderErr := streams.RenderError(err); renderErr != nil {
-		fmt.Fprintln(streams.ErrOut, renderErr)
+	if diagnostic := unreported(err); diagnostic != nil {
+		if renderErr := streams.RenderError(diagnostic); renderErr != nil {
+			fmt.Fprintln(streams.ErrOut, renderErr)
+		}
 	}
 	var invocation *invocationError
 	if errors.As(err, &invocation) {
@@ -212,6 +214,30 @@ func Execute(ctx context.Context, args []string, version string, streams ui.Stre
 		return 2
 	}
 	return 1
+}
+
+// reportedError is a failure the command's report already explains. The
+// command still exits 1, but Execute does not repeat it as a diagnostic.
+type reportedError struct{ err error }
+
+func (e reportedError) Error() string { return e.err.Error() }
+func (e reportedError) Unwrap() error { return e.err }
+
+// unreported removes reported failures from err, keeping every other
+// failure, including those joined with a reported one.
+func unreported(err error) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var rest []error
+		for _, child := range joined.Unwrap() {
+			rest = append(rest, unreported(child))
+		}
+		return errors.Join(rest...)
+	}
+	var reported reportedError
+	if errors.As(err, &reported) {
+		return nil
+	}
+	return err
 }
 
 func validateRepository(repo string, explicit bool) error {
@@ -226,9 +252,9 @@ func helpText() string {
 	text.WriteString("Configure security features for one repository.\n\n")
 	text.WriteString("Enablement inspects, plans, and confirms every change before writing. Status is read-only.\n\n")
 	text.WriteString("Visibility-aware behavior: private vulnerability reporting is public-only. Secret scanning enables push protection only; private/internal repositories require existing base scanning. Enforced or uncertain security configuration control blocks writes.\n\n")
-	text.WriteString("Without feature selectors, enablement and status also check default-branch workflow attestation adoption.\n")
-	text.WriteString("This static check stops at recognizable adoption evidence; it does not verify published artifacts.\n")
-	text.WriteString("Missing configuration receives enablement guidance; artifact verification belongs to gh attestation verify.\n\n")
+	text.WriteString("Without feature selectors, enablement and status also check whether default-branch workflows configure build provenance attestations.\n")
+	text.WriteString("Provenance is set up when a workflow runs actions/attest or actions/attest-build-provenance; otherwise the command exits 1 with guidance.\n")
+	text.WriteString("This static check does not verify published artifacts; that belongs to gh attestation verify.\n\n")
 	text.WriteString("Features (default: all; selected features run once in this order):\n")
 	for _, feature := range security.Features() {
 		fmt.Fprintf(&text, "  %-25s (%s)  %s\n", feature.Name, feature.Alias, feature.Description)

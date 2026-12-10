@@ -32,29 +32,52 @@ confirms the directory is absent; otherwise it remains an error. Listed workflow
 entries that cannot be inspected (non-file entries, invalid paths, unsupported or
 oversized content, or entries beyond the 100-workflow limit) are listed with
 their reason, and the check exits nonzero for incomplete coverage unless
-adoption is found. Files that GitHub would not run as workflows are ignored.
+provenance configuration is recognized. Files that GitHub would not run as workflows are ignored.
 Stop early when recognizable provenance configuration exists in any inspected
 workflow: official build-provenance actions,
 literal npm provenance publishing, explicit Docker provenance, or explicit PyPI
-attestations. Report "adopted", not "verified"; intentionally do not audit its
+attestations. Report "configured", not "verified"; intentionally do not audit its
 correctness, permissions or coverage of every publisher. This
-adoption heuristic accepts best-practice misses.
-SBOM-only configuration does not establish provenance adoption and must not
+recognition heuristic accepts best-practice misses.
+SBOM-only configuration does not establish provenance configuration and must not
 stop source retrieval or suppress publisher findings. This includes both
 `actions/attest-sbom` and unified `actions/attest` with `sbom-path`.
 The unified action's default provenance mode counts; a custom-predicate mode
 does not. Conditions are not evaluated: jobs and steps whose `if:` is literally
 false (`false` or `${{ false }}`) are ignored, and provenance configuration
-behind any other job or step condition is a review finding, not adoption.
-Without adoption evidence, report missing identifiable attestation paths for
-recognized publishers separately from unresolved scripts/actions/reusable workflows.
-Publisher-native provenance may exist and is not ruled out. Unknown scripts
-must not be treated as evidence that no publishing occurs. No recognized
-publishers is a scoped observation, not an artifact-free assurance. Missing
-findings, unavailable source, and parse failures cause exit 1 without changing
-the existing settings outcomes; review findings are informational and do not
-change the exit status. Enablement guidance is printed only for missing
-findings. Ordinary execution never invokes Copilot.
+behind any other job or step condition counts as configuration.
+Without configuration evidence, build provenance is not set up: the check
+exits 1 whether or not any publisher is recognized, without changing the
+existing settings outcomes. Unavailable source and parse failures also exit 1.
+Recognized publishers are listed as where to add provenance; unresolved
+actions and reusable workflows from other repositories, whose attestation
+steps can't be read, are listed as steps that might also publish. Local
+reusable workflows (`uses: ./.github/workflows/...`) are inspected as their own
+files, not listed. With no recognized publisher, a generic attestation step
+with a placeholder subject is shown. The check itself never invokes Copilot;
+only the pull request offer below does, after the user accepts it.
+
+The report leads with a one-line result (set up or not set up), then lists each missing finding with its workflow path and
+line, job and step name, the publishing command, a link to that line at the
+inspected commit, and a copyable fix. The fix is a job-scoped `permissions`
+block (marked as replacing inherited permissions, and keeping the write
+permissions the recognized publisher needs) with `id-token` and `attestations`,
+plus a pinned `actions/attest` step placed after the publishing step, or the
+publisher-native switch for npm (`--provenance`) and the PyPI publish action.
+Where one exists, a check command follows: `gh attestation verify` for
+attest-based fixes and `npm audit signatures` for npm. A single literal,
+repository-relative `gh release` file argument list, with no `${{ }}`
+expressions and in a step that does not change directory, becomes the subject. Other file publishers get a
+conventional build-output path, such as `dist/*` for twine, marked for
+adjustment; release steps whose files can't be read safely get a placeholder. A Docker build/push step's digest is read
+from its step id, and the fix asks for an id only when the step lacks one.
+Commands for repositories on hosts other than github.com set `GH_HOST` for
+`gh secure` and pass `--hostname` to `gh attestation verify`. The report offers
+`provenance assist` only on github.com, for a finding whose job assist would
+accept: a Docker build/push step, or a run step that publishes files for a
+GitHub release, PyPI, RubyGems, crates.io, Maven/Gradle or NuGet. Run steps with no publishing signal are not listed by default;
+`gh secure provenance --details` lists each one. Findings already reported in
+the output are not repeated as an error diagnostic.
 
 Attestation support is exclusively about enabling attestations, not verifying them. No
 code may resolve published artifacts, query registries or Actions
@@ -62,32 +85,57 @@ run history, retrieve existing attestation bundles, or verify signatures.
 Artifact verification belongs to `gh attestation verify`.
 
 The explicit `gh secure provenance` command performs the same source-only
-adoption check. Publisher recognition covers Docker build/push, npm, PyPI,
-crates.io, RubyGems and Maven configuration, plus shell `gh release create`
-and `gh release upload`. Release Actions remain generic review findings
-pending evidence-driven adapter selection. Actions uploads and caches alone
-are not distribution publishers. No package manifests, published versions,
+configuration check. Publisher recognition is an ordered set of per-artifact
+detectors, each matching well-known actions and run-step commands, whether or
+not a GitHub release is involved: container images (Docker, Podman, Buildah,
+ko, crane, skopeo, pack, Jib), GitHub release files (`gh release
+create`/`upload`, GoReleaser and common release actions), npm, PyPI, RubyGems,
+crates.io, Maven/Gradle and NuGet. Commands are recognized through common
+wrappers such as `sudo`, `npx`, `bundle exec`, `poetry run` and `python -m`;
+Gradle's `publishToMavenLocal` is local only. A run step that mentions
+publishing, deploying or `buildx` but matches no detector is listed as a step
+that might publish. Actions uploads and caches alone are not distribution
+publishers. No package manifests, published versions,
 release assets or runtime producer associations are resolved.
-Repository-controlled workflow paths, job IDs, action references and suggested
-patch lines are printed with terminal control characters (C0, DEL, C1, ESC
+Repository-controlled workflow paths, job IDs, step names, commands, action
+references, skipped entries and suggested patch lines are printed with terminal control characters (C0, DEL, C1, ESC
 sequences), bidirectional formatting characters and invalid UTF-8 shown as
 visible escapes (patch CRLF line endings are kept); an escaped patch is flagged
 as not applicable verbatim.
 `docker/build-push-action` builds locally by default, so it is a publisher only
 when `push` is literally true or an `outputs` entry exports to a registry
 (`type=registry`, or `type=image` with `push=true`); expression-controlled
-`push` or `outputs` is a review finding.
+`push` or `outputs` is listed as a step that might publish.
 
 The separate configuration report does not change the six settings-check
 totals, five enablement groups, explicit feature-selector behavior or Bash
-shipping. Exit 0 means adoption was recognized, no publishers were recognized,
-or only review findings remain in the inspected source; none of these is proof
-of no publishing. Missing findings, operational errors and cancellation exit 1.
+shipping. Exit 0 means provenance configuration was recognized in the inspected
+source, which is not proof that every published artifact is attested. No
+configuration, operational errors and cancellation exit 1. A successful
+`provenance assist`, and a pull request opened by the offer below, exit 0.
 Invalid invocations exit 2.
+
+When build provenance isn't set up and assist would accept at least one job,
+`gh secure provenance` on github.com then asks whether to draft attestation
+steps with GitHub Copilot and open a pull request, stating how many workflow
+files will be sent to Copilot. It asks only when terminal input is available;
+`--yes` accepts without asking, and `--dry-run` never offers. Status and
+`provenance assist` never offer. Declining keeps exit 1. On acceptance each
+assistable job is drafted from the inspected default-branch source (no local
+checkout is needed) and validated as for assist; a job that fails is reported
+and left for manual guidance without stopping the rest. Validated drafts are
+committed as one commit, parented on the inspected commit, to a new
+`gh-secure/build-provenance-<unix time>` branch, and a pull request into the
+default branch lists each attested job and subject (marking conventional
+paths to check), the jobs not drafted and how to verify. Workflow-controlled
+values appear only in code spans. Each request is sent once and never retried;
+writing workflow files needs a token with the `workflow` scope, and a failure
+after the branch is created names the branch. The default branch is never
+changed directly.
 
 `gh secure provenance assist --workflow PATH --job ID --consent` explicitly
 consents to sending the full selected workflow file to GitHub Copilot via the
-Copilot CLI, using the user's Copilot allowance. Existing adoption anywhere skips assistance entirely.
+Copilot CLI, using the user's Copilot allowance. Existing configuration anywhere skips assistance entirely.
 Otherwise it requires a clean matching checkout at the inspected default-branch
 revision; it may run from the checkout root or any subdirectory, and locates the
 workflow from the Git worktree root. Copilot runs with no tools outside the checkout and proposes text;
@@ -97,15 +145,22 @@ user MCP/plugin configuration. Stored login state is not copied; explicit
 The prompt, including workflow content, is piped to the Copilot CLI on standard
 input rather than passed in process arguments.
 The application validates an additive, pinned-action suggestion and prints an
-unapplied patch. The suggestion must be a single YAML document; the added step
+unapplied patch with three lines of context around each change; progress goes
+to standard error, so standard output is only the patch. The suggestion must be a single YAML document; the added step
 may only be named `Attest build provenance` or be unnamed; and `contents`
 permission must be read-only unless an existing effective `contents` value is
-kept unchanged. Publishers or jobs with an `if:` condition are declined with
-manual guidance. Initial automatic suggestions cover explicit OCI publishers;
-the new step references the build step's future digest output, not a resolved
-digest of an existing artifact. Unsupported or ambiguous publishers receive
-manual guidance. It never commits,
-pushes, opens a PR, runs a workflow, or attests historical artifacts. The
+kept unchanged. The added step must directly follow the publishing step and
+carry exactly the publishing step's `if:` condition, if any. Automatic
+suggestions cover a job with exactly one explicit OCI publisher or one run
+step that publishes files for a GitHub release, PyPI, RubyGems, crates.io,
+Maven/Gradle or NuGet: the OCI step references the build step's future digest
+output, not a resolved digest of an existing artifact; a file step attests
+exactly the literal files its command uploads, or else the ecosystem's
+conventional build output, which the pull request marks for review. npm is
+excluded because its native `--provenance` switch changes the publish command
+rather than adding a step. Steps that change directory, and unsupported or
+ambiguous publishers, receive manual guidance. `provenance assist` never
+commits, pushes, opens a PR, runs a workflow, or attests historical artifacts. The
 `--dry-run` flag performs inspection only and never invokes Copilot. Missing
 CLI/authentication/quota and invalid suggestions fail explicitly without
 preventing independent inspection.

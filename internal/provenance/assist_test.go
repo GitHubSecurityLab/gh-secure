@@ -3,7 +3,6 @@ package provenance
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,18 +49,28 @@ func proposedImageWorkflow() string {
 	return withPermissions + step
 }
 
+// mustPlan returns the attestation step assist would request for source.
+func mustPlan(t *testing.T, source string, target WorkflowTarget) attestationPlan {
+	t.Helper()
+	plan, err := localAssistancePlan([]byte(source), target, "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 func TestAssistanceSubjectNormalizesDockerHubShortReferences(t *testing.T) {
 	source := strings.ReplaceAll(originalImageWorkflow, "ghcr.io/o/r:v1", "o/r:v1")
-	subject, err := assistanceSubject([]byte(source), WorkflowTarget{Name: "docker.io/o/r", Job: "publish"}, "o/r")
-	if err != nil || subject != "${{ steps.image.outputs.digest }}" {
-		t.Fatalf("subject %q error %v", subject, err)
+	plan := mustPlan(t, source, WorkflowTarget{Kind: KindOCI, Name: "docker.io/o/r", Job: "publish"})
+	if plan.inputs["subject-digest"] != "${{ steps.image.outputs.digest }}" {
+		t.Fatalf("plan %+v", plan)
 	}
 }
 
 func TestSuggestionOnlyAllowsAdditiveExactAttestation(t *testing.T) {
-	candidate := WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}
+	candidate := WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", Job: "publish"}
 	const digest = "${{ steps.image.outputs.digest }}"
-	if err := validateSuggestion([]byte(originalImageWorkflow), []byte(proposedImageWorkflow()), candidate, digest); err != nil {
+	if err := validateSuggestion([]byte(originalImageWorkflow), []byte(proposedImageWorkflow()), candidate, mustPlan(t, originalImageWorkflow, candidate)); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -130,7 +139,7 @@ func TestSuggestionOnlyAllowsAdditiveExactAttestation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			after := strings.ReplaceAll(proposedImageWorkflow(), tt.old, tt.new)
-			if err := validateSuggestion([]byte(originalImageWorkflow), []byte(after), candidate, digest); err == nil {
+			if err := validateSuggestion([]byte(originalImageWorkflow), []byte(after), candidate, mustPlan(t, originalImageWorkflow, candidate)); err == nil {
 				t.Fatal("unsafe suggestion accepted")
 			}
 		})
@@ -139,16 +148,15 @@ func TestSuggestionOnlyAllowsAdditiveExactAttestation(t *testing.T) {
 
 func TestSuggestionAllowsUnnamedAttestationStep(t *testing.T) {
 	after := strings.Replace(proposedImageWorkflow(), "      - name: "+AttestStepName+"\n        uses:", "      - uses:", 1)
-	err := validateSuggestion([]byte(originalImageWorkflow), []byte(after),
-		WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}, "${{ steps.image.outputs.digest }}")
+	target := WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", Job: "publish"}
+	err := validateSuggestion([]byte(originalImageWorkflow), []byte(after), target, mustPlan(t, originalImageWorkflow, target))
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSuggestionKeepsUnchangedContentsWrite(t *testing.T) {
-	target := WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}
-	const digest = "${{ steps.image.outputs.digest }}"
+	target := WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", Job: "publish"}
 	writeContents := func(workflow string) string {
 		return strings.ReplaceAll(workflow, "contents: read", "contents: write")
 	}
@@ -186,7 +194,7 @@ func TestSuggestionKeepsUnchangedContentsWrite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateSuggestion([]byte(tt.before), []byte(tt.after), target, digest)
+			err := validateSuggestion([]byte(tt.before), []byte(tt.after), target, mustPlan(t, tt.before, target))
 			if tt.safe && err != nil {
 				t.Fatalf("unchanged permission rejected: %v", err)
 			}
@@ -197,19 +205,47 @@ func TestSuggestionKeepsUnchangedContentsWrite(t *testing.T) {
 	}
 }
 
-func TestAssistanceDeclinesConditionalPublishers(t *testing.T) {
-	for name, source := range map[string]string{
-		"step": strings.Replace(originalImageWorkflow, "        id: image\n", "        id: image\n        if: github.ref == 'refs/heads/main'\n", 1),
-		"job":  strings.Replace(originalImageWorkflow, "  publish:\n", "  publish:\n    if: github.event_name == 'push'\n", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := AssistanceTarget([]byte(source), ".github/workflows/release.yml", "publish", strings.Repeat("a", 40), "o/r")
-			if !errors.Is(err, errConditionalPublisher) {
-				t.Fatalf("target error %v", err)
+func TestAssistanceAttestsUnderThePublishersCondition(t *testing.T) {
+	const condition = "        if: github.ref == 'refs/heads/main'\n"
+	jobConditional := strings.Replace(originalImageWorkflow, "  publish:\n", "  publish:\n    if: github.event_name == 'push'\n", 1)
+	stepConditional := strings.Replace(originalImageWorkflow, "        id: image\n", "        id: image\n"+condition, 1)
+	target := WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", Job: "publish"}
+	attestation := "      - name: " + AttestStepName + "\n"
+	tests := []struct {
+		name, before, after string
+		safe                bool
+	}{
+		{
+			name:   "job condition covers the new step",
+			before: jobConditional,
+			after:  strings.Replace(proposedImageWorkflow(), "  publish:\n", "  publish:\n    if: github.event_name == 'push'\n", 1),
+			safe:   true,
+		},
+		{
+			name:   "step condition copied",
+			before: stepConditional,
+			after:  strings.Replace(strings.Replace(proposedImageWorkflow(), "        id: image\n", "        id: image\n"+condition, 1), attestation, attestation+condition, 1),
+			safe:   true,
+		},
+		{
+			name:   "step condition dropped",
+			before: stepConditional,
+			after:  strings.Replace(proposedImageWorkflow(), "        id: image\n", "        id: image\n"+condition, 1),
+		},
+		{
+			name:   "condition invented",
+			before: originalImageWorkflow,
+			after:  strings.Replace(proposedImageWorkflow(), attestation, attestation+condition, 1),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := AssistanceTarget([]byte(tt.before), ".github/workflows/release.yml", "publish", strings.Repeat("a", 40), "o/r"); err != nil {
+				t.Fatalf("conditional publisher declined: %v", err)
 			}
-			_, err = assistanceSubject([]byte(source), WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}, "o/r")
-			if !errors.Is(err, errConditionalPublisher) {
-				t.Fatalf("subject error %v", err)
+			err := validateSuggestion([]byte(tt.before), []byte(tt.after), target, mustPlan(t, tt.before, target))
+			if tt.safe != (err == nil) {
+				t.Fatalf("safe=%v error %v", tt.safe, err)
 			}
 		})
 	}
@@ -226,10 +262,9 @@ func TestSuggestionPreservesExistingSBOMAttestation(t *testing.T) {
 	sbom := strings.Replace(sbomTemplate, "ACTION_PIN", AttestAction, 1)
 	before := originalImageWorkflow + sbom
 	after := proposedImageWorkflow() + sbom
-	target := WorkflowTarget{Name: "ghcr.io/o/r", Job: "publish"}
-	const digest = "${{ steps.image.outputs.digest }}"
+	target := WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", Job: "publish"}
 
-	if err := validateSuggestion([]byte(before), []byte(after), target, digest); err != nil {
+	if err := validateSuggestion([]byte(before), []byte(after), target, mustPlan(t, before, target)); err != nil {
 		t.Fatalf("additive provenance suggestion rejected with existing SBOM: %v", err)
 	}
 	for _, tt := range []struct {
@@ -246,7 +281,7 @@ func TestSuggestionPreservesExistingSBOMAttestation(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := validateSuggestion([]byte(before), []byte(tt.after), target, digest); err == nil {
+			if err := validateSuggestion([]byte(before), []byte(tt.after), target, mustPlan(t, before, target)); err == nil {
 				t.Fatal("suggestion changed the existing SBOM behavior")
 			}
 		})
@@ -284,7 +319,7 @@ func fixtureCheckout(t *testing.T) (string, WorkflowTarget) {
 	}
 	run("add", ".")
 	run("commit", "--quiet", "-m", "fixture")
-	return dir, WorkflowTarget{Name: "ghcr.io/o/r", SHA: run("rev-parse", "HEAD"), Workflow: file, Job: "publish"}
+	return dir, WorkflowTarget{Kind: KindOCI, Name: "ghcr.io/o/r", SHA: run("rev-parse", "HEAD"), Workflow: file, Job: "publish"}
 }
 
 func TestAssistancePrintsUnappliedPatchAndPreservesCheckout(t *testing.T) {
@@ -532,5 +567,127 @@ func TestCopilotResponseUsesFinalAssistantMessageFromJSONL(t *testing.T) {
 				t.Fatalf("accepted %q", got)
 			}
 		})
+	}
+}
+
+const originalReleaseWorkflow = `name: Release
+on: push
+permissions:
+  contents: write
+jobs:
+  release:
+    steps:
+      - uses: actions/checkout@pin
+      - name: Build
+        run: python -m build
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v1" dist/* --generate-notes
+`
+
+func proposedReleaseWorkflow(subjectPath string) string {
+	const jobPermissions = `  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+`
+	withPermissions := strings.Replace(originalReleaseWorkflow, "  release:\n", jobPermissions, 1)
+	return withPermissions + "      - name: " + AttestStepName + "\n        uses: " + AttestAction +
+		"\n        with:\n          subject-path: " + subjectPath + "\n"
+}
+
+func TestReleaseAssistanceAttestsTheReleasedFiles(t *testing.T) {
+	const file = ".github/workflows/release.yml"
+	sha := strings.Repeat("a", 40)
+	target, err := AssistanceTarget([]byte(originalReleaseWorkflow), file, "release", sha, "o/r")
+	if err != nil || target.Kind != KindRelease || !slices.Equal(target.Subjects, []string{"dist/*"}) {
+		t.Fatalf("target %+v error %v", target, err)
+	}
+	err = validateSuggestion([]byte(originalReleaseWorkflow), []byte(proposedReleaseWorkflow("dist/*")),
+		target, mustPlan(t, originalReleaseWorkflow, target))
+	if err != nil {
+		t.Fatalf("inherited contents: write rejected: %v", err)
+	}
+
+	multiple := strings.Replace(originalReleaseWorkflow, "dist/*", "dist/a.whl dist/b.tar.gz", 1)
+	target, err = AssistanceTarget([]byte(multiple), file, "release", sha, "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := strings.Replace(proposedReleaseWorkflow("|\n            dist/a.whl\n            dist/b.tar.gz"), "dist/*", "dist/a.whl dist/b.tar.gz", 1)
+	if err := validateSuggestion([]byte(multiple), []byte(after), target, mustPlan(t, multiple, target)); err != nil {
+		t.Fatalf("block subject list rejected: %v", err)
+	}
+}
+
+func TestReleaseAssistanceRejectsUnsafeSuggestions(t *testing.T) {
+	target := WorkflowTarget{Kind: KindRelease, Subjects: []string{"dist/*"}, Job: "release"}
+	plan := mustPlan(t, originalReleaseWorkflow, target)
+	beforeRelease := strings.Replace(proposedReleaseWorkflow("dist/*"), "      - name: Create GitHub release\n", "", 1)
+	beforeRelease = strings.Replace(beforeRelease, "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: gh release create \"v1\" dist/* --generate-notes\n", "", 1)
+	beforeRelease += "      - name: Create GitHub release\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: gh release create \"v1\" dist/* --generate-notes\n"
+	for name, after := range map[string]string{
+		"different files":       proposedReleaseWorkflow("'**'"),
+		"before the release":    beforeRelease,
+		"escalated permissions": strings.Replace(proposedReleaseWorkflow("dist/*"), "      attestations: write\n", "      attestations: write\n      packages: write\n", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateSuggestion([]byte(originalReleaseWorkflow), []byte(after), target, plan); err == nil {
+				t.Fatal("unsafe suggestion accepted")
+			}
+		})
+	}
+}
+
+func TestReleaseAssistanceDeclinesFilesItCannotLocate(t *testing.T) {
+	for name, source := range map[string]string{
+		"changes directory": strings.Replace(originalReleaseWorkflow, "        run: gh release", "        working-directory: pkg\n        run: gh release", 1),
+		"dynamic files":     strings.Replace(originalReleaseWorkflow, "dist/*", "dist/${{ env.WHEEL }}", 1),
+		"no files":          strings.Replace(originalReleaseWorkflow, " dist/*", "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := AssistanceTarget([]byte(source), ".github/workflows/release.yml", "release", strings.Repeat("a", 40), "o/r"); err == nil {
+				t.Fatal("release with unlocatable files accepted")
+			}
+		})
+	}
+}
+
+func TestPackageAssistanceAttestsTheUploadedFiles(t *testing.T) {
+	const file = ".github/workflows/release.yml"
+	sha := strings.Repeat("a", 40)
+	tests := []struct {
+		name, command string
+		kind          string
+		subjects      []string
+		guessed       bool
+	}{
+		{name: "twine files", command: "twine upload dist/*", kind: KindPyPI, subjects: []string{"dist/*"}},
+		{name: "gem file", command: "gem push pkg/app-1.gem", kind: KindGem, subjects: []string{"pkg/app-1.gem"}},
+		// Flags after the files might take values, so the files aren't read.
+		{name: "nuget flags", command: "dotnet nuget push out/app.1.nupkg --source nuget.org", kind: KindNuGet, subjects: []string{"bin/Release/*.nupkg"}, guessed: true},
+		{name: "poetry output", command: "poetry publish --build", kind: KindPyPI, subjects: []string{"dist/*"}, guessed: true},
+		{name: "gradle output", command: "./gradlew publish", kind: KindMaven, subjects: []string{"build/libs/*.jar"}, guessed: true},
+		{name: "cargo output", command: "cargo publish --locked", kind: KindCrate, subjects: []string{"target/package/*.crate"}, guessed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := strings.Replace(originalReleaseWorkflow, `gh release create "v1" dist/* --generate-notes`, tt.command, 1)
+			target, err := AssistanceTarget([]byte(source), file, "release", sha, "o/r")
+			if err != nil || target.Kind != tt.kind || !slices.Equal(target.Subjects, tt.subjects) || target.Guessed != tt.guessed {
+				t.Fatalf("target %+v error %v", target, err)
+			}
+			after := strings.Replace(proposedReleaseWorkflow(tt.subjects[0]), `gh release create "v1" dist/* --generate-notes`, tt.command, 1)
+			if err := validateSuggestion([]byte(source), []byte(after), target, mustPlan(t, source, target)); err != nil {
+				t.Fatalf("additive attestation rejected: %v", err)
+			}
+		})
+	}
+
+	relocated := strings.Replace(originalReleaseWorkflow, `gh release create "v1" dist/* --generate-notes`, "cd pkg && twine upload dist/*", 1)
+	if _, err := AssistanceTarget([]byte(relocated), file, "release", sha, "o/r"); err == nil {
+		t.Fatal("publisher that changes directory accepted")
 	}
 }
