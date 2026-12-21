@@ -26,7 +26,7 @@ jobs:
 
       - uses: cli/gh-extension-precompile@76961aa3bd1123d0a6fd42d0a41aca0696937c39 # v2.2.0
         with:
-          go_version: '1.27.4'
+          go_version: '1.27.5'
           build_script_override: scripts/build-release.sh
           draft_release: 'true'
           generate_attestations: 'true'
