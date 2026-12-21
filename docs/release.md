@@ -21,7 +21,7 @@ Release safeguards:
 
 The workflow pins `actions/checkout` v7.0.1 to commit
 `3d3c42e5aac5ba805825da76410c181273ba90b1` and `cli/gh-extension-precompile`
-v2.2.0 to commit `76961aa3bd1123d0a6fd42d0a41aca0696937c39`, uses Go 1.27.4,
+v2.2.0 to commit `76961aa3bd1123d0a6fd42d0a41aca0696937c39`, uses Go 1.27.5,
 generates artifact attestations, and builds only these six precompiled
 targets:
 
@@ -45,7 +45,7 @@ cut over. Follow this sequence for each release:
    checkout. Run `make check`, `make test-race`, `make vet`, and `make vulncheck`;
    confirm the approved OS/CPU matrix and the install, upgrade, and
    rollback evidence. Confirm the release workflow's pinned Go toolchain
-   (currently 1.27.4) has a clean `make vulncheck` result before tagging.
+   (currently 1.27.5) has a clean `make vulncheck` result before tagging.
 2. **Choose and record the version.** Candidate tags use
    `v2.0.0-rc.N` (increment `N` for each candidate); the planned first stable Go
    release is `v2.0.0`, as recorded in the specification. The tag is injected
@@ -94,13 +94,13 @@ make vulncheck
 
 `make vulncheck` needs access to the vulnerability database and scans using the
 selected Go toolchain, so run it with the release toolchain:
-`GOTOOLCHAIN=go1.27.4 make vulncheck`.
+`GOTOOLCHAIN=go1.27.5 make vulncheck`.
 
 The release workflow builds tag-versioned binaries into `dist/` with CGO
 disabled. To reproduce the artifact build locally without creating a release:
 
 ```bash
-GOTOOLCHAIN=go1.27.4 ./scripts/build-release.sh v2.0.0-rc.1
+GOTOOLCHAIN=go1.27.5 ./scripts/build-release.sh v2.0.0-rc.1
 ./dist/gh-secure_v2.0.0-rc.1_darwin-arm64 --version
 ```
 

@@ -489,7 +489,7 @@ visible as unknown rather than being presented as unavailable.
 
 | Concern | Approved initial policy |
 | --- | --- |
-| Source-build minimum | Go 1.26.7; CI validates the minimum and Go 1.27.4 |
+| Source-build minimum | Go 1.26.7; CI validates the minimum and Go 1.27.5 |
 | Dependencies | `cli/go-gh/v2` v2.17.0 and Cobra v1.10.2, pinned in `go.mod` |
 | GitHub CLI | `gh` 2.101.0 minimum supported/tested baseline; older versions are not asserted broken but need install/auth/upgrade evidence before lowering the floor |
 | Host | github.com supported initially; retain host-aware routing and offline GHES fixtures, without promising GHES feature support |
