@@ -130,9 +130,43 @@ func (c *Client) inspectSetting(ctx context.Context, repo repository.Repository,
 		default:
 			return security.Inspection{State: security.Unknown, Detail: "CodeQL default-setup state is missing or unrecognized"}
 		}
+	case security.ReleaseImmutability:
+		return c.inspectImmutableReleases(ctx, base)
 	default:
 		return security.Inspection{State: security.Unknown, Detail: "unrecognized security check"}
 	}
+}
+
+// immutableReleasesPath is the repository-relative immutable releases endpoint.
+const immutableReleasesPath = "/immutable-releases"
+
+// immutableReleasesOwnerControl names who controls an owner-enforced setting.
+const immutableReleasesOwnerControl = "the repository owner"
+
+// inspectImmutableReleases trusts only a 200 response with both documented
+// booleans. GitHub documents 404 as "not enabled", but the same generic
+// 404 is returned without admin access or for a missing repository, so every
+// error, including 404, is unknown:
+// https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository
+func (c *Client) inspectImmutableReleases(ctx context.Context, base string) security.Inspection {
+	var response struct {
+		// Enabled reports whether future releases are immutable.
+		Enabled *bool `json:"enabled"`
+		// EnforcedByOwner reports that the owner's policy controls the setting.
+		EnforcedByOwner *bool `json:"enforced_by_owner"`
+	}
+	if _, err := c.get(ctx, base+immutableReleasesPath, &response, http.StatusOK); err != nil {
+		return unknown(err)
+	}
+	if response.Enabled == nil || response.EnforcedByOwner == nil {
+		return security.Inspection{State: security.Unknown, Detail: "immutable-releases response is missing enabled or enforced_by_owner"}
+	}
+	result := booleanInspection(response.Enabled)
+	if *response.EnforcedByOwner {
+		result.ManagedBy = immutableReleasesOwnerControl
+		result.Detail = "enforced by " + immutableReleasesOwnerControl + "; ask the owner's administrator to change it"
+	}
+	return result
 }
 
 func pushProtectionInspection(status string) security.Inspection {

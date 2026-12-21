@@ -34,7 +34,7 @@ func execute(t *testing.T, args []string, deps Dependencies) (int, string, strin
 func TestEnableParsing(t *testing.T) {
 	all := []security.Feature{
 		security.BranchProtection, security.VulnerabilityReporting, security.SecretScanning,
-		security.Dependabot, security.CodeScanning,
+		security.Dependabot, security.CodeScanning, security.ImmutableReleases,
 	}
 	tests := []struct {
 		name string
@@ -48,7 +48,7 @@ func TestEnableParsing(t *testing.T) {
 		{"false flags", []string{"--yes=false", "--dry-run=false"}, EnableOptions{Features: all}},
 		{"interspersed", []string{"cs", "-y", "bp", "--repo", "owner/repo", "dep", "-n"}, EnableOptions{Repository: "owner/repo", Features: []security.Feature{security.BranchProtection, security.Dependabot, security.CodeScanning}, ExplicitSelection: true, Yes: true, DryRun: true}},
 		{"duplicates", []string{"bp", "branch-protection", "bp", "cs", "code-scanning"}, EnableOptions{Features: []security.Feature{security.BranchProtection, security.CodeScanning}, ExplicitSelection: true}},
-		{"explicit all", []string{"cs", "dep", "ss", "vr", "bp"}, EnableOptions{Features: all, ExplicitSelection: true}},
+		{"explicit all", []string{"ir", "cs", "dep", "ss", "vr", "bp"}, EnableOptions{Features: all, ExplicitSelection: true}},
 		{"separator", []string{"-y", "--", "dep"}, EnableOptions{Features: []security.Feature{security.Dependabot}, ExplicitSelection: true, Yes: true}},
 		{"repo punctuation", []string{"-r", "Owner-1/repo_name.v2"}, EnableOptions{Repository: "Owner-1/repo_name.v2", Features: all}},
 	}
@@ -88,6 +88,7 @@ func TestEveryFeatureSpellingThroughCommand(t *testing.T) {
 		{"secret-scanning", "ss", security.SecretScanning},
 		{"dependabot", "dep", security.Dependabot},
 		{"code-scanning", "cs", security.CodeScanning},
+		{"immutable-releases", "ir", security.ImmutableReleases},
 	}
 	for _, test := range tests {
 		for _, name := range []string{test.name, test.alias} {
@@ -230,10 +231,14 @@ func TestHelpDescribesRegistryAndStatusFlags(t *testing.T) {
 			t.Errorf("help missing feature %v", feature)
 		}
 	}
-	for _, text := range []string{"--yes", "--dry-run", "--repo", "--version", "--help", "confirms every change before writing", "active rulesets"} {
+	for _, text := range []string{"--yes", "--dry-run", "--repo", "--version", "--help", "confirms every change before writing", "active rulesets", "Artifact Attestations", "gh secure provenance"} {
 		if !strings.Contains(rootHelp, text) {
 			t.Errorf("help missing %q", text)
 		}
+	}
+	_, provenanceHelp, _ := execute(t, []string{"provenance", "--help"}, Dependencies{})
+	if !strings.Contains(provenanceHelp, "Artifact Attestations") {
+		t.Errorf("provenance help does not name Artifact Attestations: %s", provenanceHelp)
 	}
 	_, statusHelp, _ := execute(t, []string{"status", "--help"}, Dependencies{})
 	if strings.Contains(statusHelp, "--yes") || strings.Contains(statusHelp, "--dry-run") {

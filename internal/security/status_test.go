@@ -36,7 +36,7 @@ func (r *fakeReader) Rulesets(context.Context, repository.Repository) Rulesets {
 
 // TestInspectStatusStates checks every setting's enabled, disabled, and failure states.
 func TestInspectStatusStates(t *testing.T) {
-	ids := []CheckID{LegacyProtection, PrivateReporting, PushProtection, DependabotAlerts, DependabotUpdates, CodeQLSetup}
+	ids := []CheckID{LegacyProtection, PrivateReporting, PushProtection, DependabotAlerts, DependabotUpdates, CodeQLSetup, ReleaseImmutability}
 	type scenario struct {
 		name  string
 		id    CheckID
@@ -60,12 +60,12 @@ func TestInspectStatusStates(t *testing.T) {
 				reader.states[test.id] = test.state
 			}
 			report, err := InspectStatus(context.Background(), reader, repository.Target{Host: "github.com", Owner: "owner", Name: "repo"})
-			if err != nil || !reflect.DeepEqual(reader.calls, ids) || len(report.Checks) != 6 {
+			if err != nil || !reflect.DeepEqual(reader.calls, ids) || len(report.Checks) != len(ids) {
 				t.Fatalf("report=%+v calls=%v err=%v", report, reader.calls, err)
 			}
-			wantEnabled := 5
+			wantEnabled := len(ids) - 1
 			if test.state == Enabled {
-				wantEnabled = 6
+				wantEnabled = len(ids)
 			}
 			if report.EnabledCount() != wantEnabled {
 				t.Errorf("enabled=%d; want %d", report.EnabledCount(), wantEnabled)
@@ -117,7 +117,7 @@ func TestStatusReportDiagnostics(t *testing.T) {
 		{"unknown", func(r *StatusReport) { r.Checks[0].Inspection.State = Unknown }, "security inspection incomplete: Legacy branch protection: unknown"},
 		{"unsupported", func(r *StatusReport) { r.Checks[1].Inspection.State = Unsupported }, "security inspection incomplete: Private vulnerability reporting: unsupported"},
 		{"rulesets", func(r *StatusReport) { r.Rulesets.Known = false }, "security inspection incomplete: active rulesets: unknown"},
-		{"partial", func(r *StatusReport) { r.Checks = r.Checks[:1] }, "security inspection incomplete: 1/6 checks completed"},
+		{"partial", func(r *StatusReport) { r.Checks = r.Checks[:1] }, "security inspection incomplete: 1/7 checks completed"},
 		{"invalid", func(r *StatusReport) { r.Checks[0].Inspection.State = "invalid" }, "security inspection incomplete: Legacy branch protection: invalid inspection state"},
 		{"multiple", func(r *StatusReport) {
 			r.Checks[0].Inspection.State = Unknown
@@ -132,6 +132,7 @@ func TestStatusReportDiagnostics(t *testing.T) {
 					LegacyProtection: Enabled, PrivateReporting: Disabled,
 					PushProtection: Disabled, DependabotAlerts: Enabled,
 					DependabotUpdates: Disabled, CodeQLSetup: Disabled,
+					ReleaseImmutability: Disabled,
 				},
 				rulesets: Rulesets{Known: true},
 			}

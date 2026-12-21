@@ -39,7 +39,7 @@ const (
 	OutcomeDeclined Outcome = "declined"
 	// OutcomeNotApplicable means visibility proves the setting does not apply.
 	OutcomeNotApplicable Outcome = "not applicable"
-	// OutcomeManaged means an enforced organization or enterprise policy controls the setting.
+	// OutcomeManaged means an enforced owner, organization, or enterprise policy controls the setting.
 	OutcomeManaged Outcome = "managed by policy"
 )
 

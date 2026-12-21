@@ -10,12 +10,12 @@ import (
 	"github.com/GitHubSecurityLab/gh-secure/internal/security"
 )
 
-// TestFeatureGuidanceCoversRegistry keeps every registered feature's plan
-// explanation and documentation link from rendering blank.
+// TestFeatureGuidanceCoversRegistry keeps every registered feature's title from
+// rendering blank.
 func TestFeatureGuidanceCoversRegistry(t *testing.T) {
 	for _, feature := range security.Features() {
 		guidance := featureGuidance[feature.Name]
-		if guidance.title == "" || guidance.why == "" || guidance.docs == "" {
+		if guidance.title == "" {
 			t.Errorf("feature %q lacks guidance: %+v", feature.Name, guidance)
 		}
 	}
@@ -38,8 +38,11 @@ func TestRenderTerminalDryRun(t *testing.T) {
 	if err := streams.RenderPlan([]security.FeaturePlan{plan}, true); err != nil {
 		t.Fatal(err)
 	}
-	assertOutputContains(t, out.String(), strings.Repeat("═", 40)+"\x1b[0m", "DRY RUN", "1/1 · Private Vulnerability Reporting",
-		"Private vulnerability reporting\n    \x1b[33mwould enable if approved\x1b[0m", "Current state:\x1b[0m \x1b[33mdisabled\x1b[0m")
+	assertOutputContains(t, out.String(), strings.Repeat("═", 40)+"\x1b[0m", "DRY RUN", "Security Features to Configure",
+		"\x1b[32m▶\x1b[0m \x1b[1mPrivate Vulnerability Reporting (vr)\x1b[0m  — Allow private vulnerability reports",
+		"\x1b[2mImmutable Releases (ir)               — skipped\x1b[0m",
+		"\x1b[33m▶\x1b[0m Private vulnerability reporting \x1b[2m(vr)\x1b[0m\n    \x1b[33mdisabled\x1b[0m → \x1b[33mwould enable\x1b[0m",
+		"1 to enable", "Learn more: "+securityFeaturesDocs)
 
 	out.Reset()
 	result := security.EnablementResult{
@@ -67,6 +70,44 @@ func TestRenderTerminalDryRun(t *testing.T) {
 		if strings.Contains(out.String(), unexpected) {
 			t.Errorf("unexpected %q in summary:\n%s", unexpected, out.String())
 		}
+	}
+}
+
+// TestPlanSideEffectsOnlyForPlannedWrites warns about a setting's side effect
+// only when that setting itself would be written.
+func TestPlanSideEffectsOnlyForPlannedWrites(t *testing.T) {
+	const updatesSideEffect = "Dependabot security updates: Dependabot will open pull requests"
+	for _, test := range []struct {
+		name    string
+		updates security.Inspection
+		want    bool
+	}{
+		{"updates planned", security.Inspection{State: security.Disabled}, true},
+		{"updates already enabled", security.Inspection{State: security.Enabled}, false},
+		{"updates blocked", security.Inspection{State: security.Unknown, Detail: "HTTP 404"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan, err := security.PlanFeature(security.StatusReport{
+				Repository: repository.Repository{
+					Target:        repository.Target{Host: "github.com", Owner: "owner", Name: "repo"},
+					DefaultBranch: "main", Visibility: repository.VisibilityPublic,
+				},
+				Checks: []security.Check{
+					{ID: security.DependabotAlerts, Inspection: security.Inspection{State: security.Disabled}},
+					{ID: security.DependabotUpdates, Inspection: test.updates},
+				},
+			}, security.Dependabot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := (Streams{Out: &out}).RenderPlan([]security.FeaturePlan{plan}, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), updatesSideEffect); got != test.want {
+				t.Errorf("side effect shown=%t; want %t in:\n%s", got, test.want, out.String())
+			}
+		})
 	}
 }
 

@@ -58,6 +58,21 @@ func TestConfigurationControl(t *testing.T) {
 	}
 }
 
+// TestConfigurationControlQuotesOwnerControlledName keeps a configuration name
+// from injecting lines or terminal escapes into rendered details.
+func TestConfigurationControlQuotesOwnerControlledName(t *testing.T) {
+	repo := repository.Repository{
+		Visibility: repository.VisibilityPrivate,
+		SecurityConfiguration: &repository.SecurityConfiguration{
+			Status: "enforced", Enforcement: "enforced", Name: "base\nline\x1b[31m", PushProtection: "enabled",
+		},
+	}
+	control, _ := ConfigurationControl(repo, PushProtection)
+	if !strings.Contains(control.Detail, `"base\nline\x1b[31m"`) || strings.ContainsAny(control.Detail, "\n\x1b") {
+		t.Fatalf("unescaped configuration name: %q", control.Detail)
+	}
+}
+
 func TestConfigurationControlEvaluatesEachFeatureIndependently(t *testing.T) {
 	repo := repository.Repository{
 		Visibility: repository.VisibilityPrivate,

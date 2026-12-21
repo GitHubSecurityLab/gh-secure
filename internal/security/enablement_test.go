@@ -43,7 +43,7 @@ func enablementReport(states map[CheckID]State) StatusReport {
 		},
 		Rulesets: Rulesets{Known: true},
 	}
-	for _, id := range []CheckID{LegacyProtection, PrivateReporting, PushProtection, DependabotAlerts, DependabotUpdates, CodeQLSetup} {
+	for _, id := range []CheckID{LegacyProtection, PrivateReporting, PushProtection, DependabotAlerts, DependabotUpdates, CodeQLSetup, ReleaseImmutability} {
 		if state, found := states[id]; found {
 			report.Checks = append(report.Checks, Check{
 				ID: id, Label: string(id), Inspection: Inspection{State: state, Detail: "fixture inspection detail"},
@@ -90,6 +90,7 @@ func TestFeaturePlansOnlyApplyDisabledSettings(t *testing.T) {
 		{SecretScanning, []CheckID{PushProtection}},
 		{Dependabot, []CheckID{DependabotAlerts, DependabotUpdates}},
 		{CodeScanning, []CheckID{CodeQLSetup}},
+		{ImmutableReleases, []CheckID{ReleaseImmutability}},
 	}
 	for _, feature := range features {
 		for _, state := range []State{Enabled, Disabled, Unknown, Unsupported, NotApplicable} {
@@ -180,11 +181,11 @@ func TestManagedAndNotApplicablePlansDoNotWriteOrFail(t *testing.T) {
 }
 
 func TestUnknownConfigurationBlocksDisabledPlans(t *testing.T) {
-	for _, feature := range []Feature{BranchProtection, SecretScanning, Dependabot, CodeScanning} {
+	for _, feature := range []Feature{BranchProtection, SecretScanning, Dependabot, CodeScanning, ImmutableReleases} {
 		t.Run(string(feature), func(t *testing.T) {
 			report := enablementReport(map[CheckID]State{
 				LegacyProtection: Disabled, PushProtection: Disabled, DependabotAlerts: Disabled,
-				DependabotUpdates: Disabled, CodeQLSetup: Disabled,
+				DependabotUpdates: Disabled, CodeQLSetup: Disabled, ReleaseImmutability: Disabled,
 			})
 			report.Repository.Visibility = repository.VisibilityPrivate
 			report.Repository.SecurityConfigurationError = "HTTP 404"

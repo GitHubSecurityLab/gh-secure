@@ -20,6 +20,8 @@ const (
 	Dependabot Feature = "dependabot"
 	// CodeScanning identifies CodeQL default setup.
 	CodeScanning Feature = "code-scanning"
+	// ImmutableReleases identifies locking of future releases' tags and assets.
+	ImmutableReleases Feature = "immutable-releases"
 )
 
 // FeatureDefinition describes a feature's command-line names and help text.
@@ -40,6 +42,7 @@ var featureRegistry = []FeatureDefinition{
 	{SecretScanning, "ss", "Enable secret scanning push protection", []CheckID{PushProtection}},
 	{Dependabot, "dep", "Enable alerts and security updates (not version updates)", []CheckID{DependabotAlerts, DependabotUpdates}},
 	{CodeScanning, "cs", "Configure CodeQL default setup", []CheckID{CodeQLSetup}},
+	{ImmutableReleases, "ir", "Lock tags and assets of future releases", []CheckID{ReleaseImmutability}},
 }
 
 // featureChecks returns the settings belonging to a feature in canonical order.

@@ -366,6 +366,13 @@ func TestInspectionMappings(t *testing.T) {
 		{"CodeQL missing", security.CodeQLSetup, "/code-scanning/default-setup", 200, `{}`, security.Unknown},
 		{"CodeQL unavailable", security.CodeQLSetup, "/code-scanning/default-setup", 403, `{"message":"Forbidden"}`, security.Unknown},
 		{"malformed JSON", security.CodeQLSetup, "/code-scanning/default-setup", 200, `{`, security.Unknown},
+		{"immutable enabled", security.ReleaseImmutability, "/immutable-releases", 200, `{"enabled":true,"enforced_by_owner":false}`, security.Enabled},
+		{"immutable disabled", security.ReleaseImmutability, "/immutable-releases", 200, `{"enabled":false,"enforced_by_owner":false}`, security.Disabled},
+		{"immutable owner enforced", security.ReleaseImmutability, "/immutable-releases", 200, `{"enabled":true,"enforced_by_owner":true}`, security.Enabled},
+		{"immutable enforcement missing", security.ReleaseImmutability, "/immutable-releases", 200, `{"enabled":false}`, security.Unknown},
+		{"immutable enabled missing", security.ReleaseImmutability, "/immutable-releases", 200, `{"enforced_by_owner":false}`, security.Unknown},
+		{"immutable inaccessible", security.ReleaseImmutability, "/immutable-releases", 404, `{"message":"Not Found"}`, security.Unknown},
+		{"immutable forbidden", security.ReleaseImmutability, "/immutable-releases", 403, `{"message":"Forbidden"}`, security.Unknown},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -383,6 +390,9 @@ func TestInspectionMappings(t *testing.T) {
 			}
 			if test.name == "updates paused" && !strings.Contains(got.Detail, "paused") {
 				t.Fatalf("paused updates were hidden: %+v", got)
+			}
+			if ownerEnforced := test.name == "immutable owner enforced"; ownerEnforced != (got.ManagedBy != "") {
+				t.Fatalf("owner enforcement=%t but managed by %q", ownerEnforced, got.ManagedBy)
 			}
 		})
 	}

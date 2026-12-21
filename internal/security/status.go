@@ -50,9 +50,11 @@ const (
 	DependabotUpdates CheckID = "dependabot-updates"
 	// CodeQLSetup checks configuration, not completed analysis.
 	CodeQLSetup CheckID = CheckID(CodeScanning)
+	// ReleaseImmutability checks whether future releases are immutable.
+	ReleaseImmutability CheckID = CheckID(ImmutableReleases)
 )
 
-// statusChecks lists the six checks and labels in canonical display order.
+// statusChecks lists every check and label in canonical display order.
 // The order must match the concatenated checks of the feature registry.
 var statusChecks = []struct {
 	id    CheckID
@@ -64,6 +66,12 @@ var statusChecks = []struct {
 	{DependabotAlerts, "Dependabot alerts"},
 	{DependabotUpdates, "Dependabot security updates"},
 	{CodeQLSetup, "CodeQL default setup"},
+	{ReleaseImmutability, "Immutable releases"},
+}
+
+// CheckCount returns the number of checks in a complete status report.
+func CheckCount() int {
+	return len(statusChecks)
 }
 
 // Label returns the display name of a known check, or the identifier itself.
@@ -82,7 +90,7 @@ type Inspection struct {
 	State State
 	// Detail explains unavailable, indeterminate, or failed inspection.
 	Detail string
-	// ManagedBy names an enforced organization or enterprise configuration.
+	// ManagedBy names the enforced configuration or owner policy controlling the setting.
 	ManagedBy string
 }
 
@@ -126,13 +134,13 @@ type Reader interface {
 	Rulesets(context.Context, repository.Repository) Rulesets
 }
 
-// StatusReport preserves all six checks and the independent ruleset annotation.
+// StatusReport preserves every check and the independent ruleset annotation.
 type StatusReport struct {
 	// Repository is the metadata used for the inspection.
 	Repository repository.Repository
-	// Checks contains the six checks in canonical display order.
+	// Checks contains the inspected checks in canonical display order.
 	Checks []Check
-	// Rulesets is advisory metadata, not a seventh security check.
+	// Rulesets is advisory metadata, not an additional security check.
 	Rulesets Rulesets
 }
 
@@ -162,8 +170,8 @@ func (r StatusReport) Count(state State) int {
 // remain successful.
 func (r StatusReport) Err() error {
 	var unresolved []string
-	if len(r.Checks) != 6 {
-		unresolved = append(unresolved, fmt.Sprintf("%d/6 checks completed", len(r.Checks)))
+	if len(r.Checks) != CheckCount() {
+		unresolved = append(unresolved, fmt.Sprintf("%d/%d checks completed", len(r.Checks), CheckCount()))
 	}
 	for _, check := range r.Checks {
 		switch check.Inspection.State {
