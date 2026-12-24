@@ -45,6 +45,21 @@ func TestResolveExplicit(t *testing.T) {
 	}
 }
 
+// TestResolveOwnerNamedRepository accepts profile repositories, which share their owner's name.
+func TestResolveOwnerNamedRepository(t *testing.T) {
+	isolateConfig(t)
+	resolver := NewResolver(func(context.Context) (string, error) { return "owner/owner", nil })
+	resolver.current = func() (ghrepository.Repository, error) {
+		return ghrepository.Repository{}, errors.New("no remote")
+	}
+	for source, explicit := range map[string]string{"explicit": "owner/owner", "prompted": ""} {
+		got, err := resolver.Resolve(context.Background(), explicit)
+		if err != nil || got != (Target{"github.com", "owner", "owner"}) {
+			t.Errorf("%s: target=%v err=%v", source, got, err)
+		}
+	}
+}
+
 // TestResolveGHRepo checks the library's environment override without invoking git.
 func TestResolveGHRepo(t *testing.T) {
 	isolateConfig(t)
